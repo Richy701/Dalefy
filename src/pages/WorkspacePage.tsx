@@ -22,6 +22,7 @@ import {
 } from "@phosphor-icons/react";
 import { lifecycleLabel } from "@/lib/tripLifecycle";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { MobilePreview } from "@/components/workspace/MobilePreview";
 import { Badge } from "@/components/ui/badge";
@@ -119,10 +120,55 @@ function validateEvent(ev: TravelEvent): EventErrors {
   if (!ev.date) errors.date = "Pick a date";
   if (!isValidTimeInput(ev.time)) errors.time = TIME_INPUT_ERROR;
   if (!isValidTimeInput(ev.endTime)) errors.endTime = TIME_INPUT_ERROR;
-  if (ev.type === "hotel" && ev.checkin && ev.checkout && ev.checkout < ev.checkin) {
+  if (ev.type === "hotel" && !ev.isCheckout && ev.checkin && ev.checkout && ev.checkout < ev.checkin) {
     errors.checkout = "Check-out must be after check-in";
   }
   return errors;
+}
+
+type StayMode = "checkin" | "overnight" | "checkout";
+const stayModeOf = (ev: TravelEvent): StayMode => ev.isOvernight ? "overnight" : ev.isCheckout ? "checkout" : "checkin";
+
+/** A hotel row switched between check-in, overnight and check-out. Only a check-in holds references and confirmations. */
+function withStayMode(prev: TravelEvent, mode: StayMode): TravelEvent {
+  const { travelerRefs: _refs, travelerDocs: _docs, isOvernight: _night, isCheckout: _out, checkoutFor: _for, ...rest } = prev;
+  if (mode === "overnight") return { ...rest, isOvernight: true, time: "", endTime: "", confNumber: "", checkin: "", checkout: "" };
+  if (mode === "checkout") {
+    // The check-out day: its date is the stay's check-out, its time the check-out time
+    const date = prev.isOvernight ? prev.date : prev.checkout || prev.date;
+    return { ...rest, isCheckout: true, ...(prev.checkoutFor ? { checkoutFor: prev.checkoutFor } : {}), date, time: prev.isOvernight ? "" : prev.endTime || "", endTime: "", confNumber: "", checkin: prev.isOvernight ? "" : prev.checkin || "", checkout: date };
+  }
+  if (prev.isCheckout) return { ...rest, time: "", endTime: prev.time, checkin: prev.date, checkout: "" };
+  const { isOvernight: _n, isCheckout: _o, ...keep } = prev;
+  return keep;
+}
+
+const hotelName = (title: string) => title.toLowerCase().replace(/^\s*check[\s-]?out\s+(at|from|of)\s+/, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * A check-in with a later check-out date gets its own Check-out row on that day, kept in step each time the
+ * check-in is saved. One already on that day for the same hotel (added by hand or imported) is left as it is.
+ */
+function withCheckoutRow(events: TravelEvent[], ev: TravelEvent): { events: TravelEvent[]; added?: string; removed?: boolean } {
+  const linked = events.find(e => e.isCheckout && e.checkoutFor === ev.id);
+  const from = ev.checkin || ev.date;
+  const wanted = ev.type === "hotel" && !ev.isOvernight && !ev.isCheckout && !!ev.checkout && ev.checkout > from;
+  if (!wanted) return linked ? { events: events.filter(e => e !== linked), removed: true } : { events };
+  // Firestore rejects undefined, so what the check-in doesn't have is left off rather than copied empty
+  const copied: Partial<TravelEvent> = { location: ev.location, locationCoords: ev.locationCoords, image: ev.image, imagePosition: ev.imagePosition, roomType: ev.roomType, assignedTo: ev.assignedTo };
+  const synced = {
+    date: ev.checkout!, time: ev.endTime || linked?.time || "", checkin: from, checkout: ev.checkout!, title: ev.title,
+    ...Object.fromEntries(Object.entries(copied).filter(([, v]) => v !== undefined)),
+  };
+  if (linked) {
+    const kept = Object.fromEntries(Object.entries(linked).filter(([k]) => !(k in copied))) as TravelEvent;
+    return { events: events.map(e => e === linked ? { ...kept, ...synced } : e) };
+  }
+  const name = hotelName(ev.title);
+  const existing = events.some(e => e.id !== ev.id && e.type === "hotel" && e.date === ev.checkout && hotelName(e.title) === name && (e.isCheckout || /^\s*check[\s-]?out\b/i.test(e.title)));
+  if (existing) return { events };
+  const row: TravelEvent = { id: crypto.randomUUID(), type: "hotel", isCheckout: true, checkoutFor: ev.id, ...(ev.status ? { status: ev.status } : {}), ...synced };
+  return { events: [...events, row], added: ev.checkout };
 }
 
 function SortableItem({ id, children, handleClass }: { id: string; children: React.ReactNode; handleClass?: string }) {
@@ -414,10 +460,10 @@ export function WorkspacePage() {
   // Naming the people ticked in Who's going as a new group, from inside the event editor
   const [newGroupName, setNewGroupName] = useState<string | null>(null);
   // Turning Overnight on for a row that holds booking references or PDFs asks first, as it removes them
-  const [overnightAsk, setOvernightAsk] = useState(false);
+  const [overnightAsk, setOvernightAsk] = useState<null | "overnight" | "checkout">(null);
   // A half-typed group name, or a pending question, belongs to the event it was started on
   // eslint-disable-next-line react-hooks/set-state-in-effect -- reset when a different event opens
-  useEffect(() => { setNewGroupName(null); setOvernightAsk(false); }, [editingEvent?.id, isEditPanelOpen]);
+  useEffect(() => { setNewGroupName(null); setOvernightAsk(null); }, [editingEvent?.id, isEditPanelOpen]);
   const [editingEmailValue, setEditingEmailValue] = useState("");
   const [bulkEmailMode, setBulkEmailMode] = useState(false);
   const [bulkEmails, setBulkEmails] = useState<Record<string, string>>({});
@@ -772,7 +818,7 @@ export function WorkspacePage() {
     setShareOpen(true);
   };
 
-  const handleAddEvent = (type: TravelEvent["type"] = "activity") => {
+  const handleAddEvent = (type: TravelEvent["type"] = "activity", onDate?: string) => {
     if (isViewer) return;
     if (demoGate()) return;
     setImageSeed(0);
@@ -780,7 +826,7 @@ export function WorkspacePage() {
     setImageSearch("");
     setImageResults([]);
     setImageSearchSource(null);
-    const activeDate = groupedEvents[activeDayIdx]?.[0] || trip.start || new Date().toISOString().split("T")[0];
+    const activeDate = onDate || groupedEvents[activeDayIdx]?.[0] || trip.start || new Date().toISOString().split("T")[0];
     editBaseline.current = trip;
     setEditingEvent({
       id: crypto.randomUUID(),
@@ -831,15 +877,22 @@ export function WorkspacePage() {
     };
     const refs = cleanTravelerRefs(editingEvent, tripTravelers);
     if (refs) normalised.travelerRefs = refs; else delete normalised.travelerRefs;
+    // A check-out row's date is the check-out; a check-in date after it is left over from before a move
+    if (normalised.type === "hotel" && normalised.isCheckout) {
+      normalised.checkout = normalised.date;
+      if (normalised.checkin && normalised.checkin > normalised.date) normalised.checkin = "";
+    }
     const isNew = !trip.events.some(ev => ev.id === normalised.id);
     const baseline = editBaseline.current || trip;
-    const events = baseline.events.some(ev => ev.id === normalised.id) ? baseline.events.map(ev => ev.id === normalised.id ? normalised : ev) : [...baseline.events, normalised];
+    const saved = baseline.events.some(ev => ev.id === normalised.id) ? baseline.events.map(ev => ev.id === normalised.id ? normalised : ev) : [...baseline.events, normalised];
+    const { events, added, removed } = withCheckoutRow(saved, normalised);
     if (!await commitChanges({ events }, baseline)) return;
     setEventErrors({});
     editingOriginalRef.current = null;
     setIsEditPanelOpen(false);
     setEditingEvent(null);
-    toast.success(isNew ? "Event added" : "Event saved");
+    const done = isNew ? "Event added" : "Event saved";
+    toast.success(added ? `${done}, with its check-out on ${format(parseISO(added), "d MMM")}` : removed ? `${done}. Its check-out item was removed` : done);
   };
 
   const openBookingRefs = (startWithImport = false) => {
@@ -1033,7 +1086,7 @@ export function WorkspacePage() {
     if (demoGate()) return;
     const source = trip.events.find(ev => ev.id === eventId);
     if (!source) return;
-    const { id, ...rest } = source;
+    const { id, checkoutFor: _for, ...rest } = source;
     // eslint-disable-next-line react-hooks/purity -- runs in an event handler, not during render
     const duplicate: TravelEvent = { ...rest, id: Date.now().toString(), title: `${source.title} (copy)` };
     updateEvent(trip.id, duplicate);
@@ -2026,7 +2079,7 @@ export function WorkspacePage() {
                     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                       {groupedEvents.map(([date, events], dayIdx) => (
                         <div key={date} id={`day-${date}`} className="scroll-mt-6">
-                          <DaySection dayNumber={dayIdx + 1} count={events.length} date={parseTripDate(date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()} onAddEvent={() => handleAddEvent()}>
+                          <DaySection dayNumber={dayIdx + 1} count={events.length} date={parseTripDate(date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()} onAddEvent={() => handleAddEvent("activity", date)}>
                             <SortableContext items={events.map(e => e.id)} strategy={verticalListSortingStrategy}>
                               <div className="ml-0 sm:ml-8 rounded-xl border border-border bg-card shadow-sm divide-y divide-border [&>*:first-child>:last-child]:rounded-t-xl [&>*:last-child>:last-child]:rounded-b-xl [&>*:first-child_.group]:rounded-t-xl [&>*:last-child_.group]:rounded-b-xl">
                                 {events.map(event => (
@@ -2862,7 +2915,7 @@ export function WorkspacePage() {
                   {/* Date + Time */}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">Date</Label>
+                      <Label className="text-xs font-medium text-muted-foreground">{editingEvent?.type === "hotel" && editingEvent?.isCheckout ? "Check-out date" : "Date"}</Label>
                       <Popover>
                         <PopoverTrigger className={cn(
                           "w-full h-9 flex items-center gap-2 px-3 rounded-lg text-sm font-medium bg-card border border-border hover:border-brand/50 transition-colors text-left",
@@ -2877,7 +2930,8 @@ export function WorkspacePage() {
                               if (!prev) return null;
                               const formatted = format(day, "yyyy-MM-dd");
                               const updates: Partial<TravelEvent> = { date: formatted };
-                              if (prev.type === "hotel" && !prev.isOvernight) updates.checkin = formatted;
+                              if (prev.type === "hotel" && prev.isCheckout) updates.checkout = formatted;
+                              else if (prev.type === "hotel" && !prev.isOvernight) updates.checkin = formatted;
                               return { ...prev, ...updates };
                             }); }} initialFocus />
                         </PopoverContent>
@@ -2886,58 +2940,61 @@ export function WorkspacePage() {
                     </div>
                     {/* An overnight is a night in a stay already checked into: no time of its own */}
                     {!(editingEvent?.type === "hotel" && editingEvent?.isOvernight) && <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">{editingEvent?.type === "hotel" && !editingEvent?.isOvernight ? "Check-in time" : "Start time"}</Label>
-                      <Input value={editingEvent?.time || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, time: e.target.value } : null); if (eventErrors.time) setEventErrors(prev => ({ ...prev, time: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, time: f } : null); setEventErrors(prev => ({ ...prev, time: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder={editingEvent?.type === "hotel" && !editingEvent?.isOvernight ? "15:00" : "10:30"} aria-invalid={!!eventErrors.time} className={`h-9 text-sm font-medium bg-card text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors ${eventErrors.time ? "border-red-500" : "border-border"}`} />
+                      <Label className="text-xs font-medium text-muted-foreground">{editingEvent?.type === "hotel" ? (editingEvent.isCheckout ? "Check-out time" : "Check-in time") : "Start time"}</Label>
+                      <Input value={editingEvent?.time || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, time: e.target.value } : null); if (eventErrors.time) setEventErrors(prev => ({ ...prev, time: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, time: f } : null); setEventErrors(prev => ({ ...prev, time: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder={editingEvent?.type === "hotel" ? (editingEvent.isCheckout ? "11:00" : "15:00") : "10:30"} aria-invalid={!!eventErrors.time} className={`h-9 text-sm font-medium bg-card text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors ${eventErrors.time ? "border-red-500" : "border-border"}`} />
                       {eventErrors.time && <p className="text-[11px] font-semibold text-red-500">{eventErrors.time}</p>}
                     </div>}
                   </div>
 
-                  {/* Overnight toggle for hotel */}
+                  {/* Hotel row: the stay's check-in, a night in it, or its check-out day */}
                   {editingEvent?.type === "hotel" && (
-                    <label className="flex w-fit items-center gap-2.5 cursor-pointer select-none">
-                      <Switch
-                        className="data-unchecked:bg-muted-foreground/80 dark:data-unchecked:bg-muted-foreground/80"
-                        checked={!!editingEvent.isOvernight}
-                        onCheckedChange={() => {
-                          // A row with someone's booking: never wipe it on one click, ask first
-                          if (!editingEvent.isOvernight && (editingEvent.confNumber?.trim() || Object.values(editingEvent.travelerRefs ?? {}).some(v => v?.trim()) || Object.keys(editingEvent.travelerDocs ?? {}).length)) {
-                            setOvernightAsk(true);
-                            return;
-                          }
-                          setEditingEvent(prev => {
-                            if (!prev) return null;
-                            if (prev.isOvernight) return { ...prev, isOvernight: false };
-                            // The check-in item already carries the time, reference and confirmations; a duplicate's copies go
-                            const { travelerRefs: _refs, travelerDocs: _docs, ...rest } = prev;
-                            return { ...rest, isOvernight: true, time: "", endTime: "", confNumber: "", checkin: "", checkout: "" };
-                          });
-                          setEventErrors(prev => ({ ...prev, time: undefined }));
-                        }}
-                      />
-                      <Moon className={cn("h-3.5 w-3.5 transition-colors", editingEvent.isOvernight ? "text-foreground" : "text-muted-foreground")} />
-                      <span className="text-xs font-medium text-foreground">Overnight</span>
-                    </label>
+                    <ButtonGroup aria-label="Hotel item">
+                      {([
+                        { mode: "checkin", label: "Check-in" },
+                        { mode: "overnight", label: "Overnight", Icon: Moon },
+                        { mode: "checkout", label: "Check-out" },
+                      ] as const).map(({ mode, label, ...o }) => {
+                        const on = stayModeOf(editingEvent) === mode;
+                        const Icon = "Icon" in o ? o.Icon : null;
+                        return (
+                          <Button key={mode} type="button" variant={on ? "default" : "outline"} size="sm" aria-pressed={on}
+                            className={cn("gap-1.5", !on && "text-muted-foreground")}
+                            onClick={() => {
+                              if (on) return;
+                              // A check-in with someone's booking: never wipe it on one click, ask first
+                              if (mode !== "checkin" && stayModeOf(editingEvent) === "checkin" && (editingEvent.confNumber?.trim() || Object.values(editingEvent.travelerRefs ?? {}).some(v => v?.trim()) || Object.keys(editingEvent.travelerDocs ?? {}).length)) {
+                                setOvernightAsk(mode);
+                                return;
+                              }
+                              setOvernightAsk(null);
+                              setEditingEvent(prev => prev ? withStayMode(prev, mode) : null);
+                              setEventErrors(prev => ({ ...prev, time: undefined, endTime: undefined, checkout: undefined }));
+                            }}>
+                            {Icon && <Icon className="h-3.5 w-3.5" />}
+                            {label}
+                          </Button>
+                        );
+                      })}
+                    </ButtonGroup>
                   )}
-                  {overnightAsk && editingEvent?.type === "hotel" && !editingEvent.isOvernight && (() => {
+                  {overnightAsk && editingEvent?.type === "hotel" && stayModeOf(editingEvent) === "checkin" && (() => {
                     const refs = Object.values(editingEvent.travelerRefs ?? {}).filter(v => v?.trim()).length + (editingEvent.confNumber?.trim() ? 1 : 0);
                     const pdfs = Object.keys(editingEvent.travelerDocs ?? {}).length;
                     const held = [refs && `${refs} booking reference${refs === 1 ? "" : "s"}`, pdfs && `${pdfs} hotel PDF${pdfs === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+                    const target = overnightAsk === "overnight" ? "Overnight" : "Check-out";
                     return (
                       <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
                         <p className="text-xs text-foreground">
-                          This is the stay's check-in, with {held}. Overnight is for the nights after check-in, and switching it on removes them.
+                          This is the stay's check-in, with {held}. {target} {overnightAsk === "overnight" ? "is for the nights after check-in" : "is for the day you leave"}, and switching to it removes them.
                         </p>
                         <div className="flex flex-wrap gap-2">
-                          <Button type="button" size="sm" onClick={() => setOvernightAsk(false)}>Keep as check-in</Button>
+                          <Button type="button" size="sm" onClick={() => setOvernightAsk(null)}>Keep as check-in</Button>
                           <Button type="button" variant="ghost" size="sm" className="text-muted-foreground" onClick={() => {
-                            setOvernightAsk(false);
-                            setEditingEvent(prev => {
-                              if (!prev) return null;
-                              const { travelerRefs: _refs, travelerDocs: _docs, ...rest } = prev;
-                              return { ...rest, isOvernight: true, time: "", endTime: "", confNumber: "", checkin: "", checkout: "" };
-                            });
-                            setEventErrors(prev => ({ ...prev, time: undefined }));
-                          }}>Remove them and mark Overnight</Button>
+                            const mode = overnightAsk;
+                            setOvernightAsk(null);
+                            setEditingEvent(prev => prev ? withStayMode(prev, mode) : null);
+                            setEventErrors(prev => ({ ...prev, time: undefined, endTime: undefined, checkout: undefined }));
+                          }}>Remove them and mark {target}</Button>
                         </div>
                       </div>
                     );
@@ -2996,8 +3053,8 @@ export function WorkspacePage() {
                     </div>
                   )}
 
-                  {/* Check-out Time for hotel (non-overnight) */}
-                  {editingEvent?.type === "hotel" && !editingEvent?.isOvernight && (
+                  {/* Check-out Time for a hotel's check-in row; a check-out row's own time is its check-out */}
+                  {editingEvent?.type === "hotel" && !editingEvent?.isOvernight && !editingEvent?.isCheckout && (
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-1.5">
                         <Label className="text-xs font-medium text-muted-foreground">Check-out time</Label>
@@ -3235,13 +3292,13 @@ export function WorkspacePage() {
                         {knownSuppliers.map(name => <option key={name} value={name} />)}
                       </datalist>
                     </div>
-                    {!(editingEvent?.type === "hotel" && editingEvent?.isOvernight) && <div className="space-y-1.5">
+                    {!(editingEvent?.type === "hotel" && (editingEvent?.isOvernight || editingEvent?.isCheckout)) && <div className="space-y-1.5">
                       <Label className="text-xs font-medium text-muted-foreground">Booking reference</Label>
                       <Input value={editingEvent?.confNumber || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, confNumber: e.target.value } : null)} placeholder="e.g., ABC123" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                     </div>}
                   </div>
 
-                  {editingEvent && !(editingEvent.type === "hotel" && editingEvent.isOvernight) && (
+                  {editingEvent && !(editingEvent.type === "hotel" && (editingEvent.isOvernight || editingEvent.isCheckout)) && (
                     <TravelerRefsFields
                       event={editingEvent}
                       travellers={tripTravelers}
@@ -3295,7 +3352,8 @@ export function WorkspacePage() {
                           </>
                         ) : (
                           <>
-                            {[{ key: "checkin", label: "Check-in" }, { key: "checkout", label: "Check-out" }].map(f => {
+                            {/* An overnight or check-out takes its stay's dates from the check-in */}
+                            {stayModeOf(editingEvent) === "checkin" && [{ key: "checkin", label: "Check-in" }, { key: "checkout", label: "Check-out" }].map(f => {
                               const val = ((editingEvent as unknown as Record<string, string | undefined>)[f.key] ?? "") || "";
                               const parsed = val ? (() => { try { return parseISO(val); } catch { return null; } })() : null;
                               const isValid = parsed && !isNaN(parsed.getTime());

@@ -32,6 +32,7 @@ export function areaOf(address: string): string {
 export function rowSub(ev: TravelEvent): string {
   // A night in a stay just says so, the check-in row has the details
   if (ev.type === "hotel" && ev.isOvernight) return "Overnight";
+  if (ev.type === "hotel" && ev.isCheckout) return "Check-out";
   if (!ev.location) return "";
   const loc = tidyLocation(ev.location);
   if (ev.type === "transfer") {

@@ -50,7 +50,7 @@ function onEvent(event: Data, travelerId: string): boolean {
   return !assigned.length || assigned.includes(travelerId);
 }
 /** A hotel's overnight is a night in a stay already shown on its check-in; a duplicate's copied reference isn't repeated */
-const isOvernightStay = (event: Data) => event.type === "hotel" && event.isOvernight === true;
+const isOvernightStay = (event: Data) => event.type === "hotel" && (event.isOvernight === true || event.isCheckout === true);
 function ownBookingRef(event: Data, travelerId: string | null): string | null {
   if (!travelerId || !onEvent(event, travelerId) || isOvernightStay(event)) return null;
   const shared = typeof event.confNumber === "string" ? event.confNumber.trim() : "";
@@ -123,6 +123,7 @@ export function publishedTripView(tripId: string, trip: Data, leader = false, me
       if (Array.isArray(data[key]) && data[key].length === 2 && data[key].every(n => typeof n === "number" && Number.isFinite(n))) result[key] = data[key];
     }
     if (typeof data.isOvernight === "boolean") result.isOvernight = data.isOvernight;
+    if (typeof data.isCheckout === "boolean") result.isCheckout = data.isCheckout;
     const focal = focalPoint(data.imagePosition);
     if (focal) result.imagePosition = focal;
     result.assignedTo = list(data.assignedTo).filter(v => typeof v === "string");

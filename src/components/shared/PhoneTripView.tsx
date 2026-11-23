@@ -349,25 +349,27 @@ function EventScreen({ ev, trip, events, avatar, onOpen, onBack }: { ev: TravelE
   const sameDay = events.filter(e => e.date === ev.date);
   const at = sameDay.findIndex(e => e.id === ev.id);
   const neighbours = [at > 0 && { label: "Before", e: sameDay[at - 1] }, at >= 0 && at < sameDay.length - 1 && { label: "Up next", e: sameDay[at + 1] }].filter(Boolean) as { label: string; e: TravelEvent }[];
-  const checkin = stayTime(ev.checkin) || (isPlaceholderTime(ev.time) ? "" : clockTime(ev.time));
-  const checkout = stayTime(ev.checkout);
-  // A hotel row shows its stay's dates; an overnight borrows them, and its stay's confirmations, from the check-in
+  // A check-out row's own time is its check-out time
+  const checkoutRow = ev.type === "hotel" && !!ev.isCheckout;
+  const checkin = checkoutRow ? "" : stayTime(ev.checkin) || (isPlaceholderTime(ev.time) ? "" : clockTime(ev.time));
+  const checkout = checkoutRow ? (isPlaceholderTime(ev.time) ? "" : clockTime(ev.time)) : stayTime(ev.checkout);
+  // A hotel row shows its stay's dates; an overnight or check-out borrows them, and its stay's confirmations, from the check-in
   const overnight = ev.type === "hotel" && !!ev.isOvernight;
   const stay = ev.type === "hotel" ? stayDates(ev, trip.events) : null;
-  const checkInDate = overnight ? stay?.from || ev.date : ev.date;
-  const checkOutDate = ev.endDate || stay?.to || "";
+  const checkInDate = checkoutRow ? stay?.from || "" : overnight ? stay?.from || ev.date : ev.date;
+  const checkOutDate = checkoutRow ? ev.date : ev.endDate || stay?.to || "";
   const dayGap = (a: string, b: string) => Math.round((parseTripDate(b).getTime() - parseTripDate(a).getTime()) / 86400000);
   const nights = ev.type === "hotel" && checkInDate && checkOutDate ? dayGap(checkInDate, checkOutDate) : 0;
   const nightNo = nights > 1 && checkInDate ? dayGap(checkInDate, ev.date) + 1 : 0;
   const nightLine = nightNo >= 1 && nightNo <= nights ? `Night ${nightNo} of ${nights}` : "";
-  const stayDocs = overnight ? stayCheckIn(ev, trip.events)?.documents ?? [] : [];
+  const stayDocs = overnight || checkoutRow ? stayCheckIn(ev, trip.events)?.documents ?? [] : [];
   const docs = [...(ev.documents ?? []), ...stayDocs.filter(d => !(ev.documents ?? []).some(o => o.id === d.id || o.url === d.url))];
   const rows = ([
     ev.type === "flight" && ["Airline", [ev.airline, ev.flightNum].filter(Boolean).join(" ")],
     ev.type === "flight" && ["Aircraft", ev.aircraft],
     ev.type === "flight" && ["Duration", ev.duration],
     ev.type === "hotel" && ["Room", ev.roomType],
-    ev.type === "hotel" && ["Check in", `${fmtShort(checkInDate)}${checkin && !overnight ? `, ${checkin}` : ""}`],
+    ev.type === "hotel" && checkInDate && ["Check in", `${fmtShort(checkInDate)}${checkin && !overnight ? `, ${checkin}` : ""}`],
     ev.type === "hotel" && checkOutDate && ["Check out", `${fmtShort(checkOutDate)}${checkout && !overnight ? `, ${checkout}` : ""}`],
     ev.type === "hotel" && nights > 0 && ["Nights", String(nights)],
     ev.type !== "flight" && ev.type !== "hotel" && !isPlaceholderTime(ev.endTime) && ["Until", clockTime(ev.endTime)],

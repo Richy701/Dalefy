@@ -541,7 +541,7 @@ export default function EventDetailScreen() {
   const endsIn = !isNaN(startAt) && !isNaN(endAt) && nowMs >= startAt && nowMs < endAt ? formatGap(endAt - nowMs) : null;
 
   // An overnight also lists its stay's confirmations, the traveller's hotel PDF among them
-  const stayDocs = isHotel && ev.isOvernight ? stayCheckIn(ev, trip.events)?.documents ?? [] : [];
+  const stayDocs = isHotel && (ev.isOvernight || ev.isCheckout) ? stayCheckIn(ev, trip.events)?.documents ?? [] : [];
   const docs = [...(ev.documents ?? []), ...stayDocs.filter(d => !(ev.documents ?? []).some(o => o.id === d.id || o.url === d.url))];
   const hasDocs = docs.length > 0;
   // Only the event's own photo earns a cover; a transfer or a borrowed trip photo just adds noise
@@ -549,7 +549,7 @@ export default function EventDetailScreen() {
   const liveLine = endsIn ? `Ends in ${endsIn}` : startsIn ? `Starts in ${startsIn}` : null;
   const knownTime = (t?: string) => !!t && !/^tb[acd]$/i.test(t);
   const whenText = isHotel
-    ? (ev.isOvernight ? ["Overnight", stayDates(ev, trip.events).range].filter(Boolean).join(", ") : [knownTime(ev.time) ? `Check in ${ev.time}` : null, knownTime(ev.endTime) ? `check out ${ev.endTime}` : null].filter(Boolean).join(", ") || null)
+    ? (ev.isOvernight ? ["Overnight", stayDates(ev, trip.events).range].filter(Boolean).join(", ") : ev.isCheckout ? (knownTime(ev.time) ? `Check out ${ev.time}` : "Check out") : [knownTime(ev.time) ? `Check in ${ev.time}` : null, knownTime(ev.endTime) ? `check out ${ev.endTime}` : null].filter(Boolean).join(", ") || null)
     : knownTime(ev.time) ? `${ev.time}${knownTime(ev.endTime) ? ` – ${ev.endTime}` : ""}` : null;
 
   const copyRef = (ref: string) => {
@@ -577,7 +577,9 @@ export default function EventDetailScreen() {
   // The server sends a traveller only their own reference; leaders also get everyone's, by name
   // An overnight is a night in a stay: the booking and confirmations are the check-in's, so they show here too
   const overnight = isHotel && !!ev.isOvernight;
-  const bookingEv = overnight ? stayCheckIn(ev, trip.events) : ev;
+  // A check-out day, like an overnight, belongs to the stay booked on its check-in
+  const checkoutRow = isHotel && !!ev.isCheckout;
+  const bookingEv = overnight || checkoutRow ? stayCheckIn(ev, trip.events) : ev;
   if (bookingEv?.confNumber) detailRows.push({ icon: Hash, label: isLeader ? "Group booking ref" : "Your booking ref", value: bookingEv.confNumber, onPress: () => copyRef(bookingEv.confNumber!) });
   if (isLeader && bookingEv) for (const { name, ref } of travellerRefRows(bookingEv, trip?.travelers)) detailRows.push({ icon: Hash, label: name, value: ref, onPress: () => copyRef(ref) });
 
@@ -611,8 +613,8 @@ export default function EventDetailScreen() {
   })();
   // The stay's dates: an overnight shows the stay it is part of, and check-out falls back to the stay's check-out date
   const stay = isHotel ? stayDates(ev, trip.events) : null;
-  const checkInDate = overnight ? stay?.from || ev.date : ev.date;
-  const checkOutDate = ev.endDate || stay?.to || "";
+  const checkInDate = checkoutRow ? stay?.from || "" : overnight ? stay?.from || ev.date : ev.date;
+  const checkOutDate = checkoutRow ? ev.date : ev.endDate || stay?.to || "";
   const nights = isHotel && checkInDate && checkOutDate ? Math.round((new Date(checkOutDate + "T12:00:00").getTime() - new Date(checkInDate + "T12:00:00").getTime()) / 86400000) : null;
   // Which night of the stay this row is, so an overnight says it is tonight's stay
   const nightNo = isHotel && nights && nights > 1 && checkInDate && ev.date ? Math.round((new Date(ev.date + "T12:00:00").getTime() - new Date(checkInDate + "T12:00:00").getTime()) / 86400000) + 1 : null;
@@ -770,7 +772,7 @@ export default function EventDetailScreen() {
                   <Text style={[styles.stayLabel, { color: C.textTertiary }]}>Check in</Text>
                   <Text style={[styles.ticketPlace, { color: C.textPrimary }]}>{checkInDate ? formatShortDate(checkInDate) : "TBC"}</Text>
                   {/* An overnight has no times of its own; they belong to the check-in */}
-                  {!overnight ? <Text style={[styles.heroFact, { color: known(ev.time) ? C.tealText : C.textTertiary }]}>{known(ev.time) ? ev.time : "Time TBC"}</Text> : null}
+                  {!overnight && !checkoutRow ? <Text style={[styles.heroFact, { color: known(ev.time) ? C.tealText : C.textTertiary }]}>{known(ev.time) ? ev.time : "Time TBC"}</Text> : null}
                 </View>
                 {nights && nights > 0 ? (
                   <View style={[styles.ticketArrow, { width: 64, height: 64, borderRadius: 32, backgroundColor: categoryTone("hotel", C).bg }]}>
@@ -781,7 +783,7 @@ export default function EventDetailScreen() {
                 <View style={{ flex: 1, minWidth: 0, alignItems: "flex-end" }}>
                   <Text style={[styles.stayLabel, { color: C.textTertiary }]}>Check out</Text>
                   <Text style={[styles.ticketPlace, { color: C.textPrimary, textAlign: "right" }]}>{checkOutDate ? formatShortDate(checkOutDate) : "TBC"}</Text>
-                  {!overnight ? <Text style={[styles.heroFact, { color: known(ev.endTime) ? C.tealText : C.textTertiary }]}>{known(ev.endTime) ? ev.endTime : "Time TBC"}</Text> : null}
+                  {!overnight ? (() => { const out = checkoutRow ? ev.time : ev.endTime; return <Text style={[styles.heroFact, { color: known(out) ? C.tealText : C.textTertiary }]}>{known(out) ? out : "Time TBC"}</Text>; })() : null}
                 </View>
               </View>
             </View>

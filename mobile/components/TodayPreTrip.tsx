@@ -113,15 +113,15 @@ export function tripStays(trip: Trip): Stay[] {
     if (last && (last.key.startsWith(key) || key.startsWith(last.key))) {
       last.events.push(h);
       if (key.length > last.key.length) last.key = key;
-    } else if (!isCheckout(h.title) || !last) {
+    } else if (!(h.isCheckout || isCheckout(h.title)) || !last) {
       groups.push({ key, events: [h] });
     }
   }
   return groups.map((g, i) => {
-    const stayEvents = g.events.filter(e => !isCheckout(e.title));
+    const stayEvents = g.events.filter(e => !e.isCheckout && !isCheckout(e.title));
     const event = stayEvents.find(e => e.image) ?? stayEvents[0] ?? g.events[0];
     const start = (stayEvents[0] ?? g.events[0]).date;
-    const checkout = g.events.find(e => isCheckout(e.title));
+    const checkout = g.events.find(e => e.isCheckout || isCheckout(e.title));
     const end = checkout?.date
       || g.events.map(e => e.endDate || e.checkout).filter((d): d is string => !!d).sort().pop()
       || groups[i + 1]?.events[0].date

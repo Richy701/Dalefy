@@ -67,6 +67,10 @@ export interface TravelEvent {
   checkin?: string;
   checkout?: string;
   isOvernight?: boolean;
+  /** A hotel's check-out day: date is the check-out date, time the check-out time; checkin/checkout hold the stay's dates */
+  isCheckout?: boolean;
+  /** The check-in row this check-out was made from, kept in step when that row is saved */
+  checkoutFor?: string;
   transferType?: "car" | "train" | "bus" | "ferry" | "cruise" | "other";
   /** Transfers: where travellers meet the driver or guide, and who that is. Travellers see these, unlike notes and supplier. */
   meetingPoint?: string;

@@ -322,7 +322,7 @@ export default function TodayScreen() {
     hotels.forEach((h, i) => {
       const end = h.endDate || hotels[i + 1]?.date || displayTrip?.end;
       const n = end ? calendarDays(h.date, end) : 0;
-      if (n > 0) nights[h.id] = n;
+      if (n > 0 && !h.isCheckout) nights[h.id] = n;
     });
     return nights;
   }, [displayEvents, displayTrip?.end]);

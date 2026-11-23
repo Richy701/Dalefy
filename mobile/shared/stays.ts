@@ -24,7 +24,7 @@ export function accommodationFromEvents(events: TravelEvent[], tripStart: string
   const start = dayOf(tripStart);
   const seen = new Set<string>();
   const stays = events
-    .filter(e => e.type === "hotel" && e.title.trim())
+    .filter(e => e.type === "hotel" && !e.isCheckout && e.title.trim())
     .filter(e => { const k = key(e); if (seen.has(k)) return false; seen.add(k); return true; })
     .map(e => ({ e, from: dayOf(e.checkin) ?? dayOf(e.date), to: dayOf(e.checkout) ?? dayOf(e.endDate) }))
     .sort((a, b) => (a.from?.getTime() ?? 0) - (b.from?.getTime() ?? 0));
@@ -82,7 +82,7 @@ export function stayCheckIn(ev: TravelEvent, events: TravelEvent[]): TravelEvent
   if (!night) return null;
   const name = ev.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   return events.find(e => {
-    if (e.id === ev.id || e.type !== "hotel" || e.isOvernight || e.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() !== name) return false;
+    if (e.id === ev.id || e.type !== "hotel" || e.isOvernight || e.isCheckout || e.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() !== name) return false;
     const f = dayOf(e.checkin) ?? dayOf(e.date);
     const t = dayOf(e.checkout);
     return !!f && !!t && f <= night && night <= t;

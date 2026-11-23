@@ -109,6 +109,7 @@ function subtitleFor(event: TravelEvent): string {
   if (event.type === "hotel") {
     // A night in a stay just says so; its dates sit in the row's Check-in and Check-out columns
     if (event.isOvernight) return "Overnight";
+    if (event.isCheckout) return "Check-out";
     const stay = [event.time ? `In ${event.time}` : null, event.endTime ? `Out ${event.endTime}` : null].filter(Boolean).join(" · ");
     return [event.location, event.roomType, stay].filter(Boolean).join(" · ");
   }
@@ -120,7 +121,7 @@ function rowFacts(event: TravelEvent, arrTz: string, tripEvents?: TravelEvent[])
   const t = (v?: string) => (v && !isPlaceholderTime(v) ? v.split(" ")[0] : "");
   const facts: [string, string | undefined][] =
     event.type === "flight" ? [["Arrives", [t(event.endTime), t(event.endTime) && arrTz].filter(Boolean).join(" ")], ["Duration", event.duration], ["Ref", event.confNumber]]
-    : event.type === "hotel" && event.isOvernight ? (() => { const stay = stayDates(event, tripEvents); return [["Check-in", stay.checkin], ["Check-out", stay.checkout], ["Room", event.roomType]] as [string, string][]; })()
+    : event.type === "hotel" && (event.isOvernight || event.isCheckout) ? (() => { const stay = stayDates(event, tripEvents); return [["Check-in", stay.checkin], ["Check-out", stay.checkout], ["Room", event.roomType]] as [string, string][]; })()
     : event.type === "hotel" ? [["Check-in", stayValue(event.checkin) || t(event.time)], ["Check-out", stayValue(event.checkout) || t(event.endTime)], ["Room", event.roomType]]
     : event.type === "transfer" ? [["Meet at", event.meetingPoint], ["Driver", event.contactName], ["Ref", event.confNumber]]
     : [["Until", t(event.endTime)], ["With", event.supplier], ["Ref", event.confNumber]];
