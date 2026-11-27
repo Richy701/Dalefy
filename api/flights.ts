@@ -1,6 +1,6 @@
 import { validateIata, validateDate, requireRapidApi } from "./_validate.js";
 import type { ApiRequest, ApiResponse } from "./_rateLimit.js";
-import { allowFlightLookup, sharedLookup, lookupCacheControl } from "./_flightAccess.js";
+import { allowFlightLookup, sharedLookup, lookupCacheControl, lookupTtl } from "./_flightAccess.js";
 import { searchFlights } from "./_flightsCore.js";
 import { errorToHttp } from "./_httpError.js";
 
@@ -17,7 +17,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   if (!key) return;
 
   try {
-    const payload = await sharedLookup(`route:${from}:${to}:${date}`, () => searchFlights(from, to, date, key));
+    const payload = await sharedLookup(`route:${from}:${to}:${date}`, () => searchFlights(from, to, date, key), lookupTtl(date));
     res.setHeader("Cache-Control", lookupCacheControl(access.signedIn));
     res.json(payload);
   } catch (e) {

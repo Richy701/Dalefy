@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { SpinnerGap, AirplaneTilt, ArrowRight, CheckCircle, Calendar as CalendarIcon, Hash, Path } from "@phosphor-icons/react";
 import { searchFlights, lookupFlight, type FlightResult } from "@/services/serpapi";
+import { ApiError } from "@/lib/api";
 import type { TravelEvent } from "@/types";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -42,12 +43,13 @@ export function FlightSearch({ onSelect, defaultDate }: Props) {
     setResults([]);
     try {
       const flights = mode === "number"
-        ? await lookupFlight(flightNum.trim().toUpperCase(), date)
+        ? await lookupFlight(flightNum.trim().toUpperCase(), date, { backup: true })
         : await searchFlights(from.toUpperCase(), to.toUpperCase(), date);
       setResults(flights);
       if (flights.length === 0) setError(mode === "number" ? "Flight not found - check the number and date." : "No flights found - try different airports or date.");
-    } catch {
-      setError("Search failed. Check your connection and try again.");
+    } catch (err) {
+      // A refusal says why (used up for the month, or busy), which "check your connection" would hide
+      setError(err instanceof ApiError && err.status === 429 ? err.message : "Search failed. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -201,6 +203,9 @@ export function FlightSearch({ onSelect, defaultDate }: Props) {
               </div>
             </button>
           ))}
+          {results.some(f => f.source === "backup") && (
+            <p className="px-1 pt-1 text-[11px] text-muted-foreground">From backup flight data, so times only. Gate and live status fill in nearer the day.</p>
+          )}
         </div>
       )}
     </div>

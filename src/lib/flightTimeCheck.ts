@@ -2,8 +2,8 @@ import type { TravelEvent } from "@/types";
 import type { FlightResult } from "@/services/serpapi";
 import { parseTimeInput } from "@/lib/timeInput";
 
-/** Within this window the workspace's own refresh updates the flight, so there is nothing to ask about. */
-const AUTO_REFRESH_MS = 48 * 60 * 60 * 1000;
+/** Within this window the flight tracker updates the flight itself, so there is nothing to ask about. */
+const AUTO_REFRESH_MS = 24 * 60 * 60 * 1000;
 
 export type LiveTimes = Pick<FlightResult, "departTime" | "arriveTime" | "fromCode" | "toCode">;
 

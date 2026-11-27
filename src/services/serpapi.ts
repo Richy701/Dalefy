@@ -24,6 +24,8 @@ export interface FlightResult {
   arrTz?: string;
   depCoords?: [number, number];
   arrCoords?: [number, number];
+  /** "backup" when AeroDataBox had run out and OAG answered: schedule only, no live status or gate */
+  source?: "backup";
 }
 
 export interface HotelResult {
@@ -49,11 +51,13 @@ export async function searchFlights(
   return data.flights ?? [];
 }
 
+/** backup: an organiser's own lookup, which may use the backup source when the main one has run out */
 export async function lookupFlight(
   flightNum: string,
-  date: string
+  date: string,
+  { backup = false }: { backup?: boolean } = {}
 ): Promise<FlightResult[]> {
-  const params = new URLSearchParams({ number: flightNum.replace(/\s+/g, ""), date });
+  const params = new URLSearchParams({ number: flightNum.replace(/\s+/g, ""), date, ...(backup ? { backup: "1" } : {}) });
   const data = await apiFetch<{ flights?: FlightResult[] }>(`/api/flight-number?${params}`, { auth: await getIdToken() });
   return data.flights ?? [];
 }

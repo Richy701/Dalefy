@@ -73,3 +73,17 @@ export const AIRLINE_COLORS: Record<string, string> = {
   F9: "#01890f", // Frontier
   NK: "#ffee00", // Spirit
 };
+
+/** Airline names keyed by IATA code, for flight data that only gives the code */
+export const AIRLINE_NAMES: Record<string, string> = {
+  BA: "British Airways", EK: "Emirates", QR: "Qatar Airways", TK: "Turkish Airlines", LH: "Lufthansa", AF: "Air France",
+  KL: "KLM", QF: "Qantas", SQ: "Singapore Airlines", CX: "Cathay Pacific", NH: "ANA", JL: "Japan Airlines", DL: "Delta",
+  AA: "American Airlines", UA: "United Airlines", WN: "Southwest", FR: "Ryanair", U2: "easyJet", W6: "Wizz Air", KQ: "Kenya Airways",
+  ET: "Ethiopian Airlines", SA: "South African Airways", XQ: "SunExpress", PC: "Pegasus", TG: "Thai Airways", MH: "Malaysia Airlines",
+  EY: "Etihad Airways", VS: "Virgin Atlantic", DY: "Norwegian", FI: "Icelandair", AY: "Finnair", SK: "SAS", LX: "Swiss",
+  OS: "Austrian", IB: "Iberia", RJ: "Royal Jordanian", WY: "Oman Air", GF: "Gulf Air", SV: "Saudia", AI: "Air India",
+  UL: "SriLankan", PK: "PIA", FZ: "flydubai", G9: "Air Arabia", KC: "Air Astana", MS: "EgyptAir", AT: "Royal Air Maroc",
+  LO: "LOT Polish", TP: "TAP Portugal", AZ: "ITA Airways", VN: "Vietnam Airlines", CZ: "China Southern", MU: "China Eastern",
+  CA: "Air China", OZ: "Asiana", KE: "Korean Air", BR: "EVA Air", CI: "China Airlines", JQ: "Jetstar", VA: "Virgin Australia",
+  AC: "Air Canada", WS: "WestJet", AS: "Alaska Airlines", B6: "JetBlue", HA: "Hawaiian Airlines", F9: "Frontier", NK: "Spirit",
+};

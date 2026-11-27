@@ -228,7 +228,7 @@ function apiRoutesPlugin(env: Record<string, string>) {
             const key = env.RAPIDAPI_KEY
             if (!key) { send(500, { error: "Server configuration error" }); return }
             try {
-              send(200, await lookupFlightNumber(number, date, key))
+              send(200, await lookupFlightNumber(number, date, key, url.searchParams.get("backup") === "1" ? env.OAG_SUBSCRIPTION_KEY : undefined))
             } catch (e) {
               const m = errorToHttp(e, "Failed to fetch from AeroDataBox")
               send(m.status, { error: m.error })

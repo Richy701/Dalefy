@@ -6,6 +6,8 @@
 import { scoreAeroFlight } from "./_validate.js";
 import { airportTz } from "./_airportTz.js";
 import { HttpError } from "./_httpError.js";
+import { isAllowanceRefusal } from "./_flightAllowance.js";
+import { lookupFlightNumberOag } from "./_oagCore.js";
 
 /** The subset of the AeroDataBox response this module reads. */
 export interface AeroMovement {
@@ -57,6 +59,17 @@ export async function isPerSecondLimit(resp: Response): Promise<boolean> {
   return resp.status === 429 && /per second/i.test(await resp.clone().text().catch(() => ""));
 }
 
+/** What to tell someone the provider refused: going too fast clears in a moment, a used-up month only when it resets */
+async function refusalError(resp: Response): Promise<HttpError> {
+  if (await isPerSecondLimit(resp)) return new HttpError(429, "Flight lookups are busy. Try again in a minute.");
+  if (resp.status !== 429) return new HttpError(429, "Flight lookups aren't available right now. You can still type the flight in by hand.");
+  const resetSeconds = Number(resp.headers.get("x-ratelimit-api-units-reset"));
+  const back = Number.isFinite(resetSeconds) && resetSeconds > 0
+    ? ` They come back on ${new Date(Date.now() + resetSeconds * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })}.`
+    : "";
+  return new HttpError(429, `This month's flight lookups are used up.${back} You can still type the flight in by hand.`);
+}
+
 /**
  * One AeroDataBox request, waiting and retrying when it trips the per-second limit. Several lookups at once
  * trip it, and a refusal handled as "no flight" is how real flights went unlooked-up on import.
@@ -82,6 +95,8 @@ export async function searchFlights(from: string, to: string, date: string, key:
       fetch(`https://aerodatabox.p.rapidapi.com/flights/airports/iata/${from}/${date}T12:00/${date}T23:59?direction=Departure`, { headers, signal: controller.signal }),
     ]);
     clearTimeout(timeout);
+    // Refused isn't the same as no flights, so the caller can say so
+    for (const r of [r1, r2]) if (isAllowanceRefusal(r.status)) throw await refusalError(r);
 
     const d1 = (r1.ok ? await r1.json() : {}) as AeroDeparturesResponse;
     const d2 = (r2.ok ? await r2.json() : {}) as AeroDeparturesResponse;
@@ -124,14 +139,24 @@ export async function searchFlights(from: string, to: string, date: string, key:
   }
 }
 
-export async function lookupFlightNumber(number: string, date: string, key: string) {
+/** backupKey: OAG's key, asked only when AeroDataBox refuses for good (not just "too fast") */
+export async function lookupFlightNumber(number: string, date: string, key: string, backupKey?: string) {
   const clean = number.replace(/\s+/g, "");
   const url = `https://aerodatabox.p.rapidapi.com/flights/number/${clean}/${date}`;
 
   try {
     const resp = await fetchAero(url, key);
     // Refused isn't the same as no such flight, so the caller can say so
-    if (resp.status === 429 || resp.status === 403) throw new HttpError(429, "Flight lookups are busy. Try again shortly.");
+    if (isAllowanceRefusal(resp.status)) {
+      const refused = await refusalError(resp);
+      if (!backupKey || await isPerSecondLimit(resp)) throw refused;
+      try {
+        return await lookupFlightNumberOag(number, date, backupKey);
+      } catch (err) {
+        console.warn("flight-number: backup lookup failed:", err instanceof Error ? err.message : err);
+        throw refused;
+      }
+    }
     // 204 is no such flight, 400 a date further ahead than the provider covers
     if (!resp.ok || resp.status === 204) return { flights: [] };
     const data = await resp.json() as AeroFlight[] | unknown;
@@ -188,7 +213,8 @@ export async function lookupFlightNumber(number: string, date: string, key: stri
     });
 
     return { flights };
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
     throw new HttpError(500, "Failed to fetch from AeroDataBox");
   }
 }

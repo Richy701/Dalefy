@@ -24,20 +24,26 @@ export async function allowFlightLookup(req: ApiRequest, res: ApiResponse, bucke
   return allowed ? { signedIn } : null;
 }
 
-const CACHE_MS = 120_000;
 const CACHE_MAX = 500;
 const cache = new Map<string, { at: number; value: unknown }>();
 
+/** Around a flight's day gates and delays move, so an answer is shared for 10 minutes; on other days nothing moves by the hour */
+export function lookupTtl(date: string, now = Date.now()): number {
+  const day = Date.parse(`${date}T00:00:00Z`);
+  return Number.isFinite(day) && Math.abs(day - now) <= 2 * 864e5 ? 10 * 60_000 : 6 * 3600_000;
+}
+
 /**
  * The CDN doesn't share responses to requests carrying a token, so signed-in phones share lookups here
- * instead: a group watching one flight costs one lookup every two minutes, not one per phone.
- * Empty answers aren't kept, since one can mean the allowance ran out rather than no such flight.
+ * instead: a group watching one flight costs one lookup every ten minutes, not one per phone.
+ * Empty answers aren't kept, since one can mean the allowance ran out rather than no such flight. Backup answers
+ * aren't kept either, so the main source is asked again the moment its allowance is back.
  */
-export async function sharedLookup<T extends { flights?: unknown[] }>(key: string, lookup: () => Promise<T>, now = Date.now()): Promise<T> {
+export async function sharedLookup<T extends { flights?: unknown[]; source?: string }>(key: string, lookup: () => Promise<T>, ttl: number, now = Date.now()): Promise<T> {
   const hit = cache.get(key);
-  if (hit && now - hit.at < CACHE_MS) return hit.value as T;
+  if (hit && now - hit.at < ttl) return hit.value as T;
   const value = await lookup();
-  if (value.flights?.length) {
+  if (value.flights?.length && value.source !== "backup") {
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value as string);
     cache.set(key, { at: now, value });
   }

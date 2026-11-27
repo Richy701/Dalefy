@@ -9,8 +9,8 @@ import type { TravelEvent } from "@/types";
 
 const CACHE_PREFIX = "daf-flight-check:v1:";
 const DISMISSED_KEY = "daf-flight-check-dismissed:v1";
-/** Lookups are paid and rate limited, so one trip view never asks twice in this window. */
-const CACHE_MS = 12 * 60 * 60 * 1000;
+/** Lookups are paid and schedules days out rarely move, so a browser asks about a flight at most every 3 days. */
+const CACHE_MS = 3 * 24 * 60 * 60 * 1000;
 const LOOKUP_GAP_MS = 1200;
 
 function readCache(key: string): LiveTimes[] | null {
@@ -31,7 +31,7 @@ function readDismissed(): string[] {
 const show = (t: string) => t || "no time";
 
 /**
- * Flights more than two days out have nothing correcting them, so a wrong saved time would sit there
+ * Flights more than a day out have nothing correcting them, so a wrong saved time would sit there
  * until the day before. This shows the difference and leaves the choice to the organiser: the feed can be wrong too.
  */
 export function FlightTimeWarnings({ events, onUseLive }: {

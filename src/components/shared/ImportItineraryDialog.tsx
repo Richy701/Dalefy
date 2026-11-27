@@ -1575,7 +1575,7 @@ export function ImportItineraryDialog({ open, onOpenChange, initialFile, existin
       if (!ev.flightNum?.trim()) ev.flightNum = num;
       if (new Date(`${ev.date}T00:00:00Z`).getTime() - Date.now() > LOOKUP_DAYS_AHEAD * 86_400_000) { tooFar.push(num); return false; }
       try {
-        const results = await lookupFlight(num, ev.date);
+        const results = await lookupFlight(num, ev.date, { backup: true });
         if (results.length > 0) {
           const f = results[0];
           if (f.departTime) ev.time = f.departTime;

@@ -40,18 +40,27 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const tripDocs = await queryDocumentsRange("trips", "end_date", "GREATER_THAN_OR_EQUAL", since);
     const updates: FlightUpdate[] = [];
     const scheduleAlerts: ScheduleAlert[] = [];
-    // One lookup per flight per run, however many events or trips share it
+    // One lookup per flight number and day per run, however many events or trips share it; each event picks its own leg
     const usage: LookupUsage = { allowance: null, refused: false };
-    const lookups = new Map<string, Promise<LiveFlightData | null>>();
-    const lookup = (flightNum: string, date: string, event: StoredFlightEvent) => {
-      const key = `${flightNum.replace(/\s+/g, "").toUpperCase()}:${date}:${event.depAirport || ''}:${event.arrAirport || ''}:${event.time || ''}`;
-      let pending = lookups.get(key);
+    const fetched = new Map<string, Promise<AeroFlight[] | null>>();
+    let lastSeen: Promise<number | null> | undefined;
+    let held = 0;
+    const lookup = async (flightNum: string, date: string, event: StoredFlightEvent) => {
+      const key = `${flightNum.replace(/\s+/g, "").toUpperCase()}:${date}`;
+      let pending = fetched.get(key);
       if (!pending) {
-        flightsChecked++;
-        pending = lookupFlight(flightNum, date, rapidApiKey, usage, event);
-        lookups.set(key, pending);
+        const remaining = usage.allowance?.remaining ?? await (lastSeen ??= lookupsLeft(now));
+        if (remaining !== null && remaining < LOOKUP_RESERVE) {
+          held++;
+          pending = Promise.resolve(null);
+        } else {
+          flightsChecked++;
+          pending = fetchFlights(flightNum, date, rapidApiKey, usage);
+        }
+        fetched.set(key, pending);
       }
-      return pending;
+      const flights = await pending;
+      try { return liveData(flights, event, date); } catch { return null; }
     };
     const tripsToUpdate: Map<string, { doc: FirestoreDoc; events: StoredFlightEvent[] }> = new Map();
 
@@ -187,6 +196,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     await emailScheduleChanges(scheduleAlerts.filter(a => written.has(a.tripId)), tripDocs).catch(err => {
       console.warn("check-flight-status: schedule emails failed:", err instanceof Error ? err.message : err);
     });
+    if (held) console.log(`check-flight-status: held back ${held} lookups, keeping the last ${LOOKUP_RESERVE} units for organisers`);
     await reportAllowance(usage, now).catch(err => {
       console.warn("check-flight-status: allowance report failed:", err instanceof Error ? err.message : err);
     });
@@ -204,6 +214,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       flightsChecked,
       allowance: usage.allowance,
       allowanceRefused: usage.refused,
+      lookupsHeld: held,
       tripsWritten: written.size,
       notified: sent.map(u => ({ flight: u.flightNum, changes: u.changes })),
     });
@@ -304,13 +315,20 @@ interface LiveFlightData {
 
 // ── AeroDataBox lookup ─────────────────────────────────────────────────────
 
-async function lookupFlight(
-  flightNum: string,
-  date: string,
-  apiKey: string,
-  usage: LookupUsage,
-  event: StoredFlightEvent,
-): Promise<LiveFlightData | null> {
+/** Units the tracker leaves untouched, so organisers can still look flights up when the month runs low */
+const LOOKUP_RESERVE = 300;
+
+/** What a recent run saw left. Older than 6 hours it isn't trusted, so a plan bought since is noticed */
+async function lookupsLeft(now: Date): Promise<number | null> {
+  const fields = (await getDocument("usage", "flight-lookups").catch(() => null))?.fields ?? {};
+  const remaining = decodeValue(fields.remaining), resetsAt = decodeValue(fields.resetsAt), seenAt = decodeValue(fields.seenAt);
+  if (typeof remaining !== "number" || typeof resetsAt !== "string" || typeof seenAt !== "string") return null;
+  const t = now.getTime();
+  return t < Date.parse(resetsAt) && t - Date.parse(seenAt) < 6 * 36e5 ? remaining : null;
+}
+
+/** Every service under a flight number on a day, codeshares left out; null when there's no answer */
+async function fetchFlights(flightNum: string, date: string, apiKey: string, usage: LookupUsage): Promise<AeroFlight[] | null> {
   const clean = flightNum.replace(/\s+/g, "");
   const url = `https://aerodatabox.p.rapidapi.com/flights/number/${clean}/${date}`;
 
@@ -321,42 +339,42 @@ async function lookupFlight(
     if (isAllowanceRefusal(resp.status) && !await isPerSecondLimit(resp)) usage.refused = true;
     if (!resp.ok) return null;
     const data: unknown = await resp.json();
-
-    const flights = (Array.isArray(data) ? data as AeroFlight[] : [])
-      .filter((f) => f.codeshareStatus !== "IsCodeshared");
-
-    if (flights.length === 0) return null;
-
-    const f = pickBookedFlight(flights, { ...event, date });
-    if (!f) return null;
-    const dep = f.departure ?? {};
-    const arr = f.arrival ?? {};
-
-    const depLoc = dep.airport?.location;
-    const arrLoc = arr.airport?.location;
-    return {
-      status: f.status ?? "",
-      terminal: dep.terminal ?? "",
-      arrTerminal: arr.terminal ?? "",
-      gate: dep.gate ?? "",
-      arrGate: arr.gate ?? "",
-      checkInDesk: dep.checkInDesk ?? "",
-      baggageBelt: arr.baggageBelt ?? "",
-      departTime: formatTime(dep.scheduledTime?.local ?? dep.actualTime?.local ?? ""),
-      arriveTime: formatTime(arr.scheduledTime?.local ?? arr.actualTime?.local ?? ""),
-      revisedTime: formatTime(dep.revisedTime?.local ?? dep.predictedTime?.local ?? ""),
-      revisedEndTime: formatTime(arr.revisedTime?.local ?? arr.predictedTime?.local ?? arr.runwayTime?.local ?? arr.actualTime?.local ?? ""),
-      depAirport: dep.airport?.iata ?? "",
-      arrAirport: arr.airport?.iata ?? "",
-      aircraft: f.aircraft?.model ?? "",
-      depTz: airportTz(dep.airport?.iata ?? "") ?? "",
-      arrTz: airportTz(arr.airport?.iata ?? "") ?? "",
-      depCoords: depLoc ? [depLoc.lat, depLoc.lon] : undefined,
-      arrCoords: arrLoc ? [arrLoc.lat, arrLoc.lon] : undefined,
-    };
+    return (Array.isArray(data) ? data as AeroFlight[] : []).filter((f) => f.codeshareStatus !== "IsCodeshared");
   } catch {
     return null;
   }
+}
+
+/** The booked leg's live details, from the services fetchFlights found */
+function liveData(flights: AeroFlight[] | null, event: StoredFlightEvent, date: string): LiveFlightData | null {
+  if (!flights?.length) return null;
+  const f = pickBookedFlight(flights, { ...event, date });
+  if (!f) return null;
+  const dep = f.departure ?? {};
+  const arr = f.arrival ?? {};
+
+  const depLoc = dep.airport?.location;
+  const arrLoc = arr.airport?.location;
+  return {
+    status: f.status ?? "",
+    terminal: dep.terminal ?? "",
+    arrTerminal: arr.terminal ?? "",
+    gate: dep.gate ?? "",
+    arrGate: arr.gate ?? "",
+    checkInDesk: dep.checkInDesk ?? "",
+    baggageBelt: arr.baggageBelt ?? "",
+    departTime: formatTime(dep.scheduledTime?.local ?? dep.actualTime?.local ?? ""),
+    arriveTime: formatTime(arr.scheduledTime?.local ?? arr.actualTime?.local ?? ""),
+    revisedTime: formatTime(dep.revisedTime?.local ?? dep.predictedTime?.local ?? ""),
+    revisedEndTime: formatTime(arr.revisedTime?.local ?? arr.predictedTime?.local ?? arr.runwayTime?.local ?? arr.actualTime?.local ?? ""),
+    depAirport: dep.airport?.iata ?? "",
+    arrAirport: arr.airport?.iata ?? "",
+    aircraft: f.aircraft?.model ?? "",
+    depTz: airportTz(dep.airport?.iata ?? "") ?? "",
+    arrTz: airportTz(arr.airport?.iata ?? "") ?? "",
+    depCoords: depLoc ? [depLoc.lat, depLoc.lon] : undefined,
+    arrCoords: arrLoc ? [arrLoc.lat, arrLoc.lon] : undefined,
+  };
 }
 
 function formatTime(t: string): string {
@@ -408,6 +426,14 @@ async function reportAllowance(usage: LookupUsage, now: Date) {
   if (!allowance && !refused) return;
   const resetsAt = allowance?.resetsInSeconds ? new Date(now.getTime() + allowance.resetsInSeconds * 1000) : null;
   console.log(`check-flight-status: allowance ${allowance ? `${allowance.remaining} of ${allowance.limit} units left` : "unknown"}${refused ? ", lookups refused" : ""}`);
+  // Read by the next runs, which hold back below the reserve without spending a lookup to find out
+  if (allowance) {
+    await setDocument("usage", "flight-lookups", {
+      remaining: encodeValue(allowance.remaining),
+      resetsAt: encodeValue((resetsAt ?? new Date(now.getTime() + 864e5)).toISOString()),
+      seenAt: encodeValue(now.toISOString()),
+    }).catch(err => console.warn("check-flight-status: couldn't save the allowance:", err instanceof Error ? err.message : err));
+  }
   const level = allowanceLevel(allowance, refused);
   if (!level) return;
   console.error(`check-flight-status: flight lookups ${level}`);

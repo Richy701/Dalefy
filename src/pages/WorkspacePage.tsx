@@ -76,7 +76,6 @@ import { LocationAutocomplete } from "@/components/shared/LocationAutocomplete";
 import { searchImages } from "@/services/imageSearch";
 import { FlightTimeWarnings } from "@/components/workspace/FlightTimeWarnings";
 import { TripCoordinatorsPicker, useTeamMembers } from "@/components/workspace/TripCoordinatorsPicker";
-import { lookupFlight } from "@/services/serpapi";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useDemo } from "@/hooks/useDemo";
 import { DemoUpgradeDialog } from "@/components/shared/DemoUpgradeDialog";
@@ -101,7 +100,7 @@ import { withoutTravelers } from "@/lib/removeTravelers";
 import { useBrand, hexToRgb } from "@/context/BrandContext";
 import { Linkify } from "@/lib/linkify";
 import { destinationTz } from "@/lib/timezone";
-import { parseTripDate, parseEventDateTime } from "@/lib/dates";
+import { parseTripDate } from "@/lib/dates";
 import { tripFactLine, shortDay } from "@/lib/tripSummary";
 import { CATEGORY_CLASS } from "@/components/ui/category-dot";
 import { usePresence } from "@/hooks/usePresence";
@@ -246,62 +245,8 @@ export function WorkspacePage() {
     }
   }, [trip, searchParams, setSearchParams]);
 
-  // On-demand flight status check: refresh flights within 48 hours of now
-  const flightCheckRan = useRef(false);
-  const editingEventIdRef = useRef<string | null>(null);
   const latestTripRef = useRef(trip);
   useEffect(() => { latestTripRef.current = trip; }, [trip]);
-  useEffect(() => {
-    if (!trip || flightCheckRan.current) return;
-    const now = Date.now();
-    const H48 = 48 * 60 * 60 * 1000;
-    const upcomingFlights = trip.events.filter(ev => {
-      if (ev.type !== "flight" || !ev.flightNum || !ev.date) return false;
-      const evTime = parseEventDateTime(ev.date, ev.time).getTime();
-      return evTime > now - H48 && evTime < now + H48;
-    });
-    if (upcomingFlights.length === 0) return;
-    flightCheckRan.current = true;
-
-    (async () => {
-      for (const ev of upcomingFlights) {
-        try {
-          const results = await lookupFlight(ev.flightNum!, ev.date);
-          const match = results[0];
-          if (!match) continue;
-
-          const updates: Partial<TravelEvent> = {};
-          if (match.status && match.status !== ev.status) updates.status = match.status;
-          if (match.terminal && match.terminal !== ev.terminal) updates.terminal = match.terminal;
-          if (match.arrTerminal && match.arrTerminal !== ev.arrTerminal) updates.arrTerminal = match.arrTerminal;
-          if (match.gate && match.gate !== ev.gate) updates.gate = match.gate;
-          if (match.arrGate && match.arrGate !== ev.arrGate) updates.arrGate = match.arrGate;
-          if (match.baggageBelt && match.baggageBelt !== ev.baggageBelt) updates.baggageBelt = match.baggageBelt;
-          if (match.departTime && match.departTime !== ev.time) updates.time = match.departTime;
-          if (match.arriveTime && match.arriveTime !== ev.endTime) updates.endTime = match.arriveTime;
-          if (match.aircraft && match.aircraft !== ev.aircraft) updates.aircraft = match.aircraft;
-          if (match.depTz && match.depTz !== ev.depTz) updates.depTz = match.depTz;
-          if (match.arrTz && match.arrTz !== ev.arrTz) updates.arrTz = match.arrTz;
-
-          if (Object.keys(updates).length > 0) {
-            // Never overwrite an event the user is editing right now; merge onto the latest saved copy
-            if (editingEventIdRef.current === ev.id) continue;
-            const latest = latestTripRef.current?.events.find(e => e.id === ev.id) ?? ev;
-            updateEvent(trip.id, { ...latest, ...updates });
-            const what = [
-              updates.time ? `departs ${updates.time}` : null,
-              updates.gate ? `gate ${updates.gate}` : null,
-              updates.terminal ? `terminal ${updates.terminal}` : null,
-              updates.status ? String(updates.status).toLowerCase() : null,
-            ].filter(Boolean).join(", ");
-            toast.info(`${ev.flightNum} updated from live flight data${what ? `: ${what}` : ""}`);
-          }
-        } catch {
-          // best-effort, don't block the page
-        }
-      }
-    })();
-  }, [trip, updateEvent]);
 
   const [showMap, setShowMap] = useState(false);
   const [showTasks, setShowTasks] = useState(() => searchParams.get("panel") === "tasks");
@@ -339,7 +284,6 @@ export function WorkspacePage() {
   const [uploadingDocs, setUploadingDocs] = useState<{ id: string; name: string }[]>([]);
   const [editingEvent, setEditingEvent] = useState<TravelEvent | null>(null);
   const [eventErrors, setEventErrors] = useState<EventErrors>({});
-  useEffect(() => { editingEventIdRef.current = isEditPanelOpen && editingEvent ? editingEvent.id : null; }, [isEditPanelOpen, editingEvent]);
   const editBaseline = useRef<Trip | undefined>(undefined);
   // A save that would empty Information & Documents waits here for a yes
   const [confirmClearInfo, setConfirmClearInfo] = useState<(() => Promise<void>) | null>(null);

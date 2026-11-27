@@ -19,30 +19,39 @@ const runs = (ev, fromH, toH) => {
   return hits;
 };
 
-test('nothing is looked up more than 7 days out', () => assert.equal(runs(flight(), -24 * 12, -24 * 7 - 1).length, 0));
-test('days out it is checked once a day, at 06:00 UTC', () => {
-  const hits = runs(flight(), -24 * 7, -24);
-  assert.equal(hits.length, 6);
-  for (const t of hits) assert.equal(new Date(t).getUTCHours(), 6);
+test('nothing is looked up more than 3 days out', () => assert.equal(runs(flight(), -24 * 12, -72).length, 0));
+test('2 to 3 days out it is checked once, at 06:00 UTC', () => {
+  const hits = runs(flight(), -72, -24);
+  assert.equal(hits.length, 1);
+  assert.equal(new Date(hits[0]).getUTCHours(), 6);
 });
-test('the last day is hourly, then every run from 3 hours out', () => {
-  assert.equal(runs(flight(), -24, -3).length, 21);
-  assert.equal(runs(flight(), -3, 1).length, 16);
+test('the last day: once at 24 hours and 6 hours out, then every 30 minutes from 3 hours out', () => {
+  assert.deepEqual(runs(flight(), -24, -3).map(t => (dep - t) / 6e4), [23 * 60 + 50, 5 * 60 + 50]);
+  assert.equal(runs(flight(), -3, 1).length, 7);
 });
-test('every run around expected landing, hourly before that', () => {
-  const air = runs(flight(), 1.25, 6);
-  assert.equal(air.length, 5);
-  assert.equal(runs(flight(), 6, 7.5).length, 6);
+test('every 3 hours in the air, every 30 minutes around expected landing', () => {
+  assert.equal(runs(flight(), 1.25, 6).length, 1);
+  assert.equal(runs(flight(), 6, 7.5).length, 3);
 });
-test('a late estimate moves the landing checks', () => assert.equal(runs(flight({ revisedEndTime: '17:35' }), 8, 9.5).length, 6));
+test('a late estimate moves the landing checks', () => {
+  assert.equal(runs(flight({ revisedEndTime: '17:35' }), 9.5, 10.5).length, 3);
+  assert.equal(runs(flight(), 9.5, 10.5).length, 0);
+});
+test('a delay keeps the departure checks going until the new time', () => {
+  const at = new Date(Date.UTC(2026, 10, 6, 11, 30));
+  assert.equal(isDue(flight({ revisedTime: '11:35' }), at), true);
+  assert.equal(isDue(flight(), at), false);
+});
 test('no arrival details falls back to hourly', () => assert.equal(runs(flight({ endTime: undefined, arrTz: undefined }), 6, 7.5).length, 2));
-test('belts are checked for 75 minutes after landing, and not once posted', () => {
-  const at = new Date(dep + 7 * 36e5);
+test('belts are checked every 30 minutes for an hour after landing, and not once posted', () => {
+  const at = new Date(dep + 7 * 36e5 + 18e3);
   const arrived = flight({ status: 'Arrived', arrivedAt: at.toISOString() });
-  assert.equal(isDue(arrived, new Date(at.getTime() + 75 * 6e4)), true);
-  assert.equal(isDue(arrived, new Date(at.getTime() + 90 * 6e4)), false);
-  assert.equal(isDue({ ...arrived, baggageBelt: '5' }, new Date(at.getTime() + 15 * 6e4)), false);
+  const after = [];
+  for (let t = at.getTime() + 9e5; t <= at.getTime() + 2 * 36e5; t += 9e5) if (isDue(arrived, new Date(t))) after.push(t);
+  assert.equal(after.length, 2);
+  assert.equal(isDue({ ...arrived, baggageBelt: '5' }, new Date(at.getTime() + 30 * 6e4)), false);
 });
+test('a whole 7-hour flight costs at most 16 lookups', () => assert.ok(runs(flight(), -24 * 7, 12).length <= 16));
 test('cancelled flights are never looked up', () => assert.equal(runs(flight({ status: 'Canceled' }), -48, 8).length, 0));
 test('an overnight arrival with no date lands the next day', () => {
   const ev = flight({ time: '22:00', endTime: '06:00' });
