@@ -28,11 +28,11 @@ function AssignedDots({ people }: { people?: AssignedPerson[] }) {
 }
 
 /** Keyboard + screen-reader access for rows that open the editor on click. */
-function cardA11y(title: string, onClick: (() => void) | undefined) {
+function cardA11y(title: string, onClick: (() => void) | undefined, readOnly = false) {
   return {
     role: "button" as const,
     tabIndex: 0,
-    "aria-label": `Edit ${title || "event"}`,
+    "aria-label": `${readOnly ? "View" : "Edit"} ${title || "event"}`,
     onKeyDown: (e: React.KeyboardEvent) => {
       if (e.target !== e.currentTarget || !onClick) return;
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); }
@@ -76,7 +76,7 @@ function CardMenu({ onClick, onDuplicate, onDelete }: { onClick: () => void; onD
   return (
     <div onClick={e => e.stopPropagation()} className="shrink-0">
       <DropdownMenu>
-        <DropdownMenuTrigger aria-label="Event options" className="h-8 w-8 rounded-lg text-muted-foreground flex items-center justify-center hover:bg-secondary hover:text-foreground transition-colors duration-150">
+        <DropdownMenuTrigger aria-label="Event options" className="h-11 w-11 sm:h-8 sm:w-8 rounded-lg text-muted-foreground flex items-center justify-center hover:bg-secondary hover:text-foreground transition-colors duration-150">
           <DotsThreeVertical className="h-4 w-4" weight="bold" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="bg-card border border-border text-foreground rounded-xl shadow-xl p-1 min-w-[160px]">
@@ -133,8 +133,9 @@ function rowFacts(event: TravelEvent, arrTz: string, tripEvents?: TravelEvent[])
  * right. Flights add departure and arrival legs underneath. Same shape the
  * traveller sees on their phone, so what is built here is what they get.
  */
-export const EventCard = memo(function EventCard({ event, onClick, onDuplicate, onDelete, assignedPeople, tripTz, tripEvents }: {
+export const EventCard = memo(function EventCard({ event, onClick, onDuplicate, onDelete, assignedPeople, tripTz, tripEvents, readOnly }: {
   event: TravelEvent;
+  readOnly?: boolean;
   onClick: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -155,7 +156,7 @@ export const EventCard = memo(function EventCard({ event, onClick, onDuplicate, 
       {/* Hover and click cover the whole card, flight legs included */}
       <div
         onClick={onClick}
-        {...cardA11y(event.title, onClick)}
+        {...cardA11y(event.title, onClick, readOnly)}
         className="group cursor-pointer hover:bg-secondary/60 focus-visible:outline-none focus-visible:bg-secondary/60 transition-colors"
       >
       <div data-compact-row className="flex items-center gap-3 px-4 py-3 min-h-[60px]">
@@ -193,7 +194,7 @@ export const EventCard = memo(function EventCard({ event, onClick, onDuplicate, 
           {time && time.split(" ")[0]}
           {time && !placeholder && (depTz || time.split(" ")[1]) ? <span className="block text-[10px] font-normal text-muted-foreground">{depTz || time.split(" ")[1]}</span> : null}
         </span>
-        <CardMenu onClick={onClick} onDuplicate={onDuplicate} onDelete={onDelete} />
+        {!readOnly && <CardMenu onClick={onClick} onDuplicate={onDuplicate} onDelete={onDelete} />}
       </div>
 
       {/* Legs keep the row's right gutter (menu + gap + padding), so their times sit under the time column */}

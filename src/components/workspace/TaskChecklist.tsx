@@ -7,6 +7,7 @@ import type { TripTask } from "@/types";
 
 interface TaskChecklistProps {
   tasks: TripTask[];
+  readOnly?: boolean;
   onUpdate: (tasks: TripTask[]) => void;
   travelers?: Array<{ id: string; name: string; initials: string }>;
 }
@@ -19,7 +20,7 @@ const CATEGORIES: { value: TripTask["category"]; label: string; color: string }[
   { value: "other", label: "Other", color: "bg-slate-400" },
 ];
 
-export function TaskChecklist({ tasks, onUpdate, travelers }: TaskChecklistProps) {
+export function TaskChecklist({ tasks, onUpdate, travelers, readOnly = false }: TaskChecklistProps) {
   const [newTitle, setNewTitle] = useState("");
   const [newCategory, setNewCategory] = useState<TripTask["category"]>("other");
   const [newAssignee, setNewAssignee] = useState("");
@@ -31,6 +32,7 @@ export function TaskChecklist({ tasks, onUpdate, travelers }: TaskChecklistProps
   const progress = total > 0 ? (completed / total) * 100 : 0;
 
   const handleAdd = () => {
+    if (readOnly) return;
     if (!newTitle.trim()) return;
     const task: TripTask = {
       id: crypto.randomUUID(),
@@ -50,10 +52,12 @@ export function TaskChecklist({ tasks, onUpdate, travelers }: TaskChecklistProps
   };
 
   const handleToggle = (id: string) => {
+    if (readOnly) return;
     onUpdate(tasks.map(t => t.id === id ? { ...t, completed: !t.completed } : t));
   };
 
   const handleDelete = (id: string) => {
+    if (readOnly) return;
     onUpdate(tasks.filter(t => t.id !== id));
   };
 
@@ -92,7 +96,7 @@ export function TaskChecklist({ tasks, onUpdate, travelers }: TaskChecklistProps
         {sortedTasks.length === 0 && !showForm && (
           <div className="text-center py-8 text-muted-foreground">
             <p className="text-xs font-medium">No tasks yet</p>
-            <p className="text-[10px] mt-1 opacity-70">Add tasks to track trip preparation</p>
+            <p className="text-[10px] mt-1 opacity-70">{readOnly ? "Your team has not added any tasks." : "Add tasks to track trip preparation"}</p>
           </div>
         )}
         {sortedTasks.map(task => {
@@ -107,7 +111,7 @@ export function TaskChecklist({ tasks, onUpdate, travelers }: TaskChecklistProps
               }`}
             >
               <button
-                onClick={() => handleToggle(task.id)}
+                disabled={readOnly} aria-label={`${task.completed ? "Mark incomplete" : "Complete"}: ${task.title}`} aria-pressed={task.completed} onClick={() => handleToggle(task.id)}
                 className={`mt-0.5 h-5 w-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-all ${
                   task.completed
                     ? "bg-brand border-brand"
@@ -145,19 +149,19 @@ export function TaskChecklist({ tasks, onUpdate, travelers }: TaskChecklistProps
                   )}
                 </div>
               </div>
-              <button
-                onClick={() => handleDelete(task.id)}
+              {!readOnly && <button
+                aria-label={`Delete task ${task.title}`} onClick={() => handleDelete(task.id)}
                 className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 h-6 w-6 rounded-md flex items-center justify-center text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-all shrink-0"
               >
                 <Trash className="h-3 w-3" />
-              </button>
+              </button>}
             </div>
           );
         })}
       </div>
 
       {/* Add task form */}
-      {showForm ? (
+      {!readOnly && (showForm ? (
         <div className="p-3 border-t border-border space-y-2.5 bg-secondary/50/50">
           <input
             autoFocus
@@ -238,7 +242,7 @@ export function TaskChecklist({ tasks, onUpdate, travelers }: TaskChecklistProps
             <span className="text-xs font-medium">Add Task</span>
           </button>
         </div>
-      )}
+      ))}
     </div>
   );
 }

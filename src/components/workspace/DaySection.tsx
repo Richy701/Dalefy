@@ -10,7 +10,7 @@ export function DaySection({ date, dayNumber, count, children, onAddEvent }: {
   dayNumber?: number;
   count?: number;
   children: ReactNode;
-  onAddEvent: () => void;
+  onAddEvent?: () => void;
 }) {
   const commaIdx = date.indexOf(",");
   const weekday = commaIdx > -1 ? date.slice(0, commaIdx) : date;
@@ -22,22 +22,21 @@ export function DaySection({ date, dayNumber, count, children, onAddEvent }: {
 
   return (
     <section>
-      <div data-compact-day-head className="flex items-center gap-3 pb-3 pl-0 sm:pl-8">
+      <div data-compact-day-head className="flex items-center gap-2 sm:gap-3 pb-3 pl-0 sm:pl-8">
         {dayNumber !== undefined && (
           <span className="shrink-0 rounded-lg bg-secondary px-2.5 py-1 text-sm font-semibold text-foreground tabular-nums">Day {dayNumber}</span>
         )}
-        <h3 className="text-base sm:text-lg font-semibold tracking-tight text-foreground truncate">{shown}</h3>
-        <span className="flex-1" />
+        <h3 className="min-w-0 flex-1 text-sm sm:text-lg font-semibold tracking-tight text-foreground">{shown}</h3>
         {count !== undefined && (
-          <span className="text-xs text-muted-foreground tabular-nums">{count} {count === 1 ? "event" : "events"}</span>
+          <span className="hidden min-[400px]:inline shrink-0 text-xs text-muted-foreground tabular-nums">{count} {count === 1 ? "event" : "events"}</span>
         )}
-        <button
+        {onAddEvent && <button
           type="button"
-          onClick={onAddEvent}
-          className="flex items-center gap-1 h-7 px-2.5 rounded-lg text-xs font-medium text-brand hover:bg-brand/10 transition-colors"
+          aria-label={`Add event on ${shown}`} onClick={onAddEvent}
+          className="flex items-center gap-1 min-h-11 min-w-11 px-2.5 rounded-lg text-xs font-medium text-brand hover:bg-brand/10 transition-colors"
         >
           <Plus className="h-3.5 w-3.5" weight="bold" /> Add
-        </button>
+        </button>}
       </div>
       {children}
     </section>

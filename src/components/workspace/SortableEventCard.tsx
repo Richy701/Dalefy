@@ -6,6 +6,7 @@ import type { TravelEvent } from "@/types";
 
 interface SortableEventCardProps {
   event: TravelEvent;
+  readOnly?: boolean;
   onClick: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
@@ -14,7 +15,7 @@ interface SortableEventCardProps {
   tripEvents?: TravelEvent[];
 }
 
-export function SortableEventCard({ event, onClick, onDuplicate, onDelete, assignedPeople, tripTz, tripEvents }: SortableEventCardProps) {
+export function SortableEventCard({ event, onClick, onDuplicate, onDelete, assignedPeople, tripTz, tripEvents, readOnly }: SortableEventCardProps) {
   const {
     attributes,
     listeners,
@@ -22,7 +23,7 @@ export function SortableEventCard({ event, onClick, onDuplicate, onDelete, assig
     transform,
     transition,
     isDragging,
-  } = useSortable({ id: event.id });
+  } = useSortable({ id: event.id, disabled: readOnly });
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -35,7 +36,7 @@ export function SortableEventCard({ event, onClick, onDuplicate, onDelete, assig
   return (
     <div ref={setNodeRef} style={style} data-event-id={event.id} className="group/sortable relative rounded-xl">
       {/* Drag handle */}
-      <button
+      {!readOnly && <button
         type="button"
         {...attributes}
         {...listeners}
@@ -44,8 +45,8 @@ export function SortableEventCard({ event, onClick, onDuplicate, onDelete, assig
         aria-label={`Reorder ${event.title || "event"}`}
       >
         <DotsSixVertical className="h-4 w-4" />
-      </button>
-      <EventCard event={event} onClick={onClick} onDuplicate={onDuplicate} onDelete={onDelete} assignedPeople={assignedPeople} tripTz={tripTz} tripEvents={tripEvents} />
+      </button>}
+      <EventCard readOnly={readOnly} event={event} onClick={onClick} onDuplicate={onDuplicate} onDelete={onDelete} assignedPeople={assignedPeople} tripTz={tripTz} tripEvents={tripEvents} />
     </div>
   );
 }

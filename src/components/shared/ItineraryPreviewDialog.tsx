@@ -9,7 +9,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
 import { useBrand, hexToRgb } from "@/context/BrandContext";
-import { sortEvents } from "@/lib/sortEvents";
+import { itineraryDays, tripDayNumber } from "@/lib/workspaceState";
 import { cn } from "@/lib/utils";
 import { parseTripDate } from "@/lib/dates";
 import type { Trip, TravelEvent } from "@/types";
@@ -31,15 +31,7 @@ interface ItineraryPreviewContentProps {
 
 export function ItineraryPreviewContent({ trip, forPrint, onClose }: ItineraryPreviewContentProps) {
   const { brand } = useBrand();
-  const grouped = useMemo(() => {
-    const sorted = sortEvents(trip.events);
-    const map: Record<string, TravelEvent[]> = {};
-    for (const ev of sorted) {
-      if (!map[ev.date]) map[ev.date] = [];
-      map[ev.date].push(ev);
-    }
-    return Object.entries(map).sort(([a], [b]) => a.localeCompare(b));
-  }, [trip.events]);
+  const grouped = useMemo(() => itineraryDays(trip), [trip]);
 
   const nights = useMemo(() => {
     return Math.max(1, Math.ceil(
@@ -208,7 +200,7 @@ export function ItineraryPreviewContent({ trip, forPrint, onClose }: ItineraryPr
             </div>
           ) : (
             <div className="space-y-6 sm:space-y-8">
-              {grouped.map(([date, events], dayIdx) => {
+              {grouped.map(([date, events]) => {
                 const d = new Date(date + "T12:00:00");
                 return (
                   <div key={date} style={forPrint ? { breakInside: "avoid", pageBreakInside: "avoid" } : undefined}>
@@ -224,7 +216,7 @@ export function ItineraryPreviewContent({ trip, forPrint, onClose }: ItineraryPr
                       </div>
                       <div>
                         <p className={cn("text-xs sm:text-sm font-medium", forPrint ? "text-slate-900" : "text-foreground")}>
-                          Day {dayIdx + 1} · {d.toLocaleDateString("en-US", { weekday: "long" })}
+                          Day {tripDayNumber(trip.start, date) ?? "—"} · {d.toLocaleDateString("en-US", { weekday: "long" })}
                         </p>
                         <p className={cn("text-[10px] sm:text-[11px]", forPrint ? "text-muted-foreground" : "text-muted-foreground")}>
                           {events.length} event{events.length !== 1 ? "s" : ""}
@@ -234,6 +226,7 @@ export function ItineraryPreviewContent({ trip, forPrint, onClose }: ItineraryPr
 
                     {/* Events */}
                     <div className={cn("border rounded-xl overflow-hidden divide-y", forPrint ? "bg-white border-border divide-slate-100" : "bg-card border-border divide-slate-100 dark:divide-border")}>
+                      {events.length === 0 && <p className="p-4 text-sm text-muted-foreground">No events planned</p>}
                       {events.map(ev => (
                         <PreviewEventCard key={ev.id} ev={ev} forPrint={forPrint} tripTz={tripTz} />
                       ))}

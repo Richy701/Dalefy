@@ -482,10 +482,10 @@ function EventScreen({ ev, trip, events, avatar, onOpen, onBack }: { ev: TravelE
 }
 
 /** One event exactly as a traveller's phone shows it, for the workspace's event editor */
-export function EventPhonePreview({ ev, trip }: { ev: TravelEvent; trip: Trip }) {
+export function EventPhonePreview({ ev, trip, onBack = () => {}, onOpenEvent }: { ev: TravelEvent; trip: Trip; onBack?: () => void; onOpenEvent?: (event: TravelEvent) => void }) {
   return (
     <div data-phone-itinerary className="relative isolate w-full bg-background text-foreground">
-      <EventScreen ev={ev} trip={trip} events={trip.events.map(e => (e.id === ev.id ? ev : e))} onOpen={() => {}} onBack={() => {}} />
+      <EventScreen ev={ev} trip={trip} events={trip.events.map(e => (e.id === ev.id ? ev : e))} onOpen={screen => { if (screen.kind === "event") { const next = trip.events.find(event => event.id === screen.id); if (next) onOpenEvent?.(next); } }} onBack={onBack} />
     </div>
   );
 }

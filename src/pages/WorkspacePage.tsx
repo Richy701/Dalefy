@@ -3,7 +3,7 @@ import { combinePeople } from "@/lib/peopleDirectory";
 import { OrganizerPersonSelect } from "@/components/workspace/OrganizerPersonSelect";
 import { useBulkPeopleImport } from "@/hooks/useBulkPeopleImport";
 import { parseTimeInput, formatTimeInput, isValidTimeInput, TIME_INPUT_ERROR } from "@/lib/timeInput";
-import { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback, lazy, Suspense } from "react";
 import {
   DndContext,
   closestCenter,
@@ -18,7 +18,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  Ticket, Headset, ChatCircleText, Megaphone, CaretLeft, Files, Moon, Sun, CircleHalf, MapTrifold as MapIcon, SpinnerGap, Plus, AirplaneTilt, Bed, Compass, ForkKnife, Car, Camera, CalendarDots, Users, MapPin, MagicWand, TextAa, MagnifyingGlass, X, Upload, CaretRight, Video, Image as ImageIcon2, Trash, Pencil, PaperPlaneTilt, ShareNetwork, Check, FileText, Paperclip, Tag, Phone, Envelope, Eye, EyeSlash, EnvelopeOpen, DotsThreeVertical, DotsSixVertical, ListChecks, DeviceMobileCamera, Train, Bus, Boat, Anchor, UserPlus, DeviceMobile, LinkSimple, Archive, ArrowCounterClockwise, Wallet, ClockCounterClockwise, ImageSquare, LockSimple, UsersThree,
+  Ticket, Headset, ChatCircleText, Megaphone, CaretLeft, Files, Moon, Sun, CircleHalf, MapTrifold as MapIcon, SpinnerGap, Plus, AirplaneTilt, Bed, Compass, ForkKnife, Car, Camera, CalendarDots, Users, MapPin, MagicWand, TextAa, MagnifyingGlass, X, Upload, CaretRight, Video, Image as ImageIcon2, Trash, Pencil, PaperPlaneTilt, ShareNetwork, Check, FileText, Paperclip, Phone, Envelope, Eye, EyeSlash, EnvelopeOpen, DotsThreeVertical, DotsSixVertical, ListChecks, DeviceMobileCamera, Train, Bus, Boat, Anchor, UserPlus, DeviceMobile, LinkSimple, Archive, ArrowCounterClockwise, Wallet, ClockCounterClockwise, ImageSquare, LockSimple, UsersThree,
 } from "@phosphor-icons/react";
 import { lifecycleLabel } from "@/lib/tripLifecycle";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -59,14 +59,14 @@ import { SortableEventCard } from "@/components/workspace/SortableEventCard";
 import { DaySection } from "@/components/workspace/DaySection";
 import { EventPhotosDialog } from "@/components/workspace/EventPhotosDialog";
 import { DockBar } from "@/components/workspace/DockBar";
-import { TripMap } from "@/components/workspace/TripMap";
+const TripMap = lazy(() => import("@/components/workspace/TripMap").then(module => ({ default: module.TripMap })));
 import { TaskChecklist } from "@/components/workspace/TaskChecklist";
 import { CostSummary } from "@/components/workspace/CostSummary";
 import { ItineraryAssistant } from "@/components/workspace/ItineraryAssistant";
 import { TripMediaGallery } from "@/components/workspace/TripMediaGallery";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ShareTripDialog } from "@/components/shared/ShareTripDialog";
-import { ItineraryPreviewDialog, ItineraryPreviewContent } from "@/components/shared/ItineraryPreviewDialog";
+import { ItineraryPreviewDialog } from "@/components/shared/ItineraryPreviewDialog";
 import { NotificationPanel } from "@/components/shared/NotificationPanel";
 import { FlightSearch } from "@/components/workspace/FlightSearch";
 import { HotelSearch } from "@/components/workspace/HotelSearch";
@@ -80,6 +80,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useDemo } from "@/hooks/useDemo";
 import { DemoUpgradeDialog } from "@/components/shared/DemoUpgradeDialog";
 import { notifyTripUpdate } from "@/services/pushNotify";
+import { contentKey, publishableContent, hasUnpublishedChanges, itineraryDays, tripDayNumber, tripDetailsErrors, restoreEvents } from "@/lib/workspaceState";
 import { publishedChanges } from "@/lib/tripChanges";
 import { fetchTripMembers, APP_MEMBERS_ERROR, setMemberTraveler, unlinkTraveler, removeUserFromTrip, updateTripMemberRole, type TripMember } from "@/services/firebaseTrips";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -97,14 +98,14 @@ import { timeAgo } from "@/lib/timeAgo";
 import { SendInviteModal } from "@/components/workspace/SendInviteModal";
 import { MessageDialog } from "@/components/shared/MessageDialog";
 import { withoutTravelers } from "@/lib/removeTravelers";
-import { useBrand, hexToRgb } from "@/context/BrandContext";
+import { useBrand } from "@/context/BrandContext";
 import { Linkify } from "@/lib/linkify";
 import { destinationTz } from "@/lib/timezone";
 import { parseTripDate } from "@/lib/dates";
 import { tripFactLine, shortDay } from "@/lib/tripSummary";
 import { CATEGORY_CLASS } from "@/components/ui/category-dot";
 import { usePresence } from "@/hooks/usePresence";
-import { sortEvents, inDayOrder, hasClockTime } from "@/lib/sortEvents";
+import { inDayOrder, hasClockTime } from "@/lib/sortEvents";
 import { IMAGE_BANK, getEventImageCategory, generateEventImage } from "@/data/images";
 // The PDF builder and jsPDF are lazy-loaded in handleExportPdf to keep them off the critical path
 
@@ -166,7 +167,7 @@ function withCheckoutRow(events: TravelEvent[], ev: TravelEvent): { events: Trav
   const name = hotelName(ev.title);
   const existing = events.some(e => e.id !== ev.id && e.type === "hotel" && e.date === ev.checkout && hotelName(e.title) === name && (e.isCheckout || /^\s*check[\s-]?out\b/i.test(e.title)));
   if (existing) return { events };
-  const row: TravelEvent = { id: crypto.randomUUID(), type: "hotel", isCheckout: true, checkoutFor: ev.id, ...(ev.status ? { status: ev.status } : {}), ...synced };
+  const row: TravelEvent = { id: crypto.randomUUID(), type: "hotel", isCheckout: true, checkoutFor: ev.id, location: ev.location, ...(ev.status ? { status: ev.status } : {}), ...synced };
   return { events: [...events, row], added: ev.checkout };
 }
 
@@ -194,7 +195,7 @@ export function WorkspacePage() {
   const { tripId } = useParams<{ tripId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { trips, ready, updateTrip, saveTrip, updateEvent, deleteEvent, deleteTrip } = useTrips();
+  const { trips, ready, updateTrip, saveTrip, updateEvent, deleteTrip } = useTrips();
   const { user } = useAuth();
   const { items: savedInfo } = useSavedInfo();
   const { theme, toggleTheme } = useTheme();
@@ -205,7 +206,7 @@ export function WorkspacePage() {
   const { others: presenceUsers, updateActivity } = usePresence(tripId);
 
   const trip = useMemo(() => trips.find(t => t.id === tripId) || null, [trips, tripId]);
-  // What travellers would notice if this were published now: -1 for a trip that's never been published
+  // Notification wording is separate from whether the complete saved snapshot needs publishing.
   const pendingList = useMemo(() => {
     const snap = trip?.publishedSnapshot;
     if (!trip || !snap) return { notified: [], quiet: [] };
@@ -225,9 +226,10 @@ export function WorkspacePage() {
         ? (organiserNow ? `Organiser now ${organiserNow}${organiserWas ? `, was ${organiserWas}` : ""}` : `Organiser ${organiserWas} removed`)
         : "",
     ].filter(Boolean);
+    if (hasUnpublishedChanges(trip) && !notified.length && !quiet.length) quiet.push("Saved itinerary details, documents or traveller information updated");
     return { notified, quiet };
   }, [trip]);
-  const pendingChanges = !trip ? 0 : trip.status !== "Published" || !trip.publishedSnapshot ? -1 : pendingList.notified.length + pendingList.quiet.length;
+  const pendingChanges = !trip ? 0 : trip.status !== "Published" || !trip.publishedSnapshot ? -1 : hasUnpublishedChanges(trip) ? 1 : 0;
   const tripTz = useMemo(() => destinationTz(trip?.destination), [trip?.destination]);
 
   // Auto-open event from ?event= query param (e.g. from Dashboard event cards)
@@ -237,13 +239,13 @@ export function WorkspacePage() {
     const ev = trip.events.find(e => e.id === eventId);
     if (ev) {
       // eslint-disable-next-line react-hooks/immutability -- called after mount, once everything is declared
-      setEditingEvent(ev);
+      if (isViewer) { setReadOnlyEvent(ev); } else { setEditingEvent(ev);
       // eslint-disable-next-line react-hooks/immutability -- called after mount, once everything is declared
-      setIsEditPanelOpen(true);
+      setIsEditPanelOpen(true); }
       searchParams.delete("event");
       setSearchParams(searchParams, { replace: true });
     }
-  }, [trip, searchParams, setSearchParams]);
+  }, [trip, searchParams, setSearchParams, isViewer]);
 
   const latestTripRef = useRef(trip);
   useEffect(() => { latestTripRef.current = trip; }, [trip]);
@@ -424,8 +426,11 @@ export function WorkspacePage() {
   const viewAsTraveler = useMemo(() => viewAsId ? allTravelers.find(u => u.id === viewAsId) ?? null : null, [viewAsId, allTravelers]);
   const [activeDayIdx, setActiveDayIdx] = useState(0);
   const printRef = useRef<HTMLDivElement>(null);
-  const pdfRef = useRef<HTMLDivElement>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [tripErrors, setTripErrors] = useState<{ name?: string; dates?: string }>({});
+  const [readOnlyEvent, setReadOnlyEvent] = useState<TravelEvent | null>(null);
+  const [coverExpanded, setCoverExpanded] = useState(false);
+  const [infoExpanded, setInfoExpanded] = useState(false);
   const [editTripOpen, setEditTripOpen] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Partial<Trip>>({});
   const [shareOpen, setShareOpen] = useState(false);
@@ -434,6 +439,7 @@ export function WorkspacePage() {
   const [reimportOpen, setReimportOpen] = useState(false);
   const [invitePreselect, setInvitePreselect] = useState<string[]>();
   const [publishConfirmOpen, setPublishConfirmOpen] = useState(false);
+  const [unpublishOpen, setUnpublishOpen] = useState(false);
 
   // Dashboard "needs you" buttons land on the job itself. Publishing asks first, because it notifies travellers
   const job = trip ? searchParams.get("do") : null;
@@ -491,6 +497,19 @@ export function WorkspacePage() {
   const [editOrgData, setEditOrgData] = useState<Partial<NonNullable<Trip["organizer"]>>>({});
   const [editInfoOpen, setEditInfoOpen] = useState(false);
   const [editInfoData, setEditInfoData] = useState<NonNullable<Trip["info"]>>([]);
+  const editorOriginal = useRef<Record<string, string>>({});
+  const [discardEditor, setDiscardEditor] = useState<"trip" | "org" | "info" | null>(null);
+  const [infoUploads, setInfoUploads] = useState(0);
+  const closeEditor = (editor: "trip" | "org" | "info") => {
+    ({ trip: setEditTripOpen, org: setEditOrgOpen, info: setEditInfoOpen })[editor](false);
+  };
+  const requestEditorClose = (editor: "trip" | "org" | "info", open = false) => {
+    if (open) return;
+    if (savingChanges || infoUploads) { toast("Wait for the current save or upload to finish."); return; }
+    const value = editor === "trip" ? editingTrip : editor === "info" ? editInfoData : { organizer: editOrgData, coordinators: editCoordinators };
+    if (contentKey(value) !== editorOriginal.current[editor]) { setDiscardEditor(editor); return; }
+    closeEditor(editor);
+  };
   const [expandedInfoIds, setExpandedInfoIds] = useState<Set<string>>(new Set());
   const [tripDocDragOver, setTripDocDragOver] = useState(false);
   const [, setTripDocUploading] = useState(false);
@@ -509,7 +528,7 @@ export function WorkspacePage() {
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     const { active, over } = event;
-    if (!over || active.id === over.id || !trip) return;
+    if (isViewer || !over || active.id === over.id || !trip) return;
 
     const activeId = String(active.id);
     const overId = String(over.id);
@@ -560,7 +579,7 @@ export function WorkspacePage() {
       updateTrip(latest.id, { events: others });
     };
     toast.success(when ? `Moved ${activeEvent.title || "event"} to ${when}` : "Events reordered", { duration: 8000, action: { label: "Undo", onClick: undo }, actionButtonStyle: { background: "hsl(var(--primary))", color: "hsl(var(--primary-foreground))" } });
-  }, [trip, updateTrip]);
+  }, [trip, updateTrip, isViewer]);
 
   const runImageSearch = async (query: string, page = 1, sourceOverride?: "auto" | "google" | "unsplash" | "pexels") => {
     if (!query.trim()) return;
@@ -587,22 +606,7 @@ export function WorkspacePage() {
 
   // The viewer's own calendar day, in the same YYYY-MM-DD shape as event dates, to mark "Today" in the day list
   const todayIso = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
-  const groupedEvents = useMemo(() => {
-    if (!trip) return [];
-    let events = trip.events;
-    // Filter by "View As" traveler
-    if (viewAsId) {
-      events = events.filter(
-        e => !e.assignedTo || e.assignedTo.length === 0 || e.assignedTo.includes(viewAsId)
-      );
-    }
-    const groups: Record<string, TravelEvent[]> = {};
-    // The traveller app's order: timed events by time, untimed ones where the organiser put them
-    const sorted = sortEvents(events);
-    sorted.forEach(e => { if (!groups[e.date]) groups[e.date] = []; groups[e.date].push(e); });
-    return Object.entries(groups).sort(([a], [b]) => a.localeCompare(b));
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- deps are the ids that matter; the rest are derived or stable
-  }, [trip?.events, viewAsId]);
+  const groupedEvents = useMemo(() => trip ? itineraryDays(trip, viewAsId) : [], [trip, viewAsId]);
 
   // Generate placeholder image when title changes (no API calls)
   useEffect(() => {
@@ -688,6 +692,7 @@ export function WorkspacePage() {
   };
 
   const handleGeocodeAll = async () => {
+    if (isViewer || demoGate()) return;
     if (geocoding || !trip) return;
     setGeocoding(true);
     try {
@@ -717,34 +722,20 @@ export function WorkspacePage() {
   };
 
   const commitChanges = async (updates: Partial<Trip>, before?: Trip, opts?: { allowClearInfo?: boolean }) => {
-    if (saveBusy.current) return false;
+    if (isViewer || saveBusy.current) return false;
     saveBusy.current = true; setSavingChanges(true);
     const message = toast.loading('Saving changes…');
-    try { await saveTrip(trip.id, updates, before, opts); toast.dismiss(message); return true; }
+    try { await saveTrip(trip.id, updates, before, opts); toast.success("Draft saved", { id: message, duration: 2500 }); return true; }
     catch (error) { toast.error(error instanceof Error ? error.message : 'Could not save. Your changes are still here.', { id: message }); return false; }
     finally { saveBusy.current = false; setSavingChanges(false); }
   };
 
   const handlePublish = async () => {
-    if (publishing) return;
+    if (isViewer || demoGate() || publishing) return;
     // The latest trip, not this render's: the assistant publishes right after applying its other changes
     const latest = latestTripRef.current ?? trip;
     setPublishing(true);
-    const snapshot = {
-      events: latest.events,
-      info: latest.info,
-      documents: latest.documents,
-      organizer: latest.organizer,
-      image: latest.image,
-      imagePosition: latest.imagePosition,
-      name: latest.name,
-      destination: latest.destination,
-      start: latest.start,
-      end: latest.end,
-      paxCount: latest.paxCount,
-      travelers: latest.travelers?.map(({ id, name, initials, avatar }) => ({ id, name, initials, ...(avatar ? { avatar } : {}) })),
-      publishedAt: new Date().toISOString(),
-    };
+    const snapshot = { ...publishableContent(latest), publishedAt: new Date().toISOString() };
     const wasPublished = latest.status === "Published";
     // Travellers only see published versions, so publishing is the one moment they hear about changes
     const changes = wasPublished && latest.publishedSnapshot ? publishedChanges(latest.publishedSnapshot, snapshot) : ["Trip published"];
@@ -922,7 +913,7 @@ export function WorkspacePage() {
 
   const handleEventDialogOpenChange = (open: boolean) => {
     if (open) { setIsEditPanelOpen(true); return; }
-    if (uploadingDocs.length) { toast("Wait a moment, still uploading your documents"); return; }
+    if (savingChanges || uploadingDocs.length) { toast("Wait for the current save or upload to finish."); return; }
     if (isEventDirty()) { setDiscardPromptOpen(true); return; }
     setIsEditPanelOpen(false);
     setEventErrors({});
@@ -1027,7 +1018,7 @@ export function WorkspacePage() {
   };
 
   const handleDuplicateEvent = (eventId: string) => {
-    if (demoGate()) return;
+    if (isViewer || demoGate()) return;
     const source = trip.events.find(ev => ev.id === eventId);
     if (!source) return;
     const { id, checkoutFor: _for, ...rest } = source;
@@ -1037,10 +1028,21 @@ export function WorkspacePage() {
     toast.success("Event duplicated");
   };
 
-  const handleDeleteEvent = (eventId: string) => {
-    if (demoGate()) return;
-    deleteEvent(trip.id, eventId);
-    toast.success("Event deleted");
+  const handleDeleteEvent = async (eventId: string) => {
+    if (isViewer || demoGate()) return;
+    const baseline = latestTripRef.current ?? trip;
+    const removed = baseline.events.filter(event => event.id === eventId || event.checkoutFor === eventId);
+    if (!removed.length) return;
+    const removedIds = new Set(removed.map(event => event.id));
+    if (!await commitChanges({ events: baseline.events.filter(event => !removedIds.has(event.id)) }, baseline)) return;
+    toast.success(removed.length > 1 ? "Stay and linked check-out deleted" : "Event deleted", {
+      duration: 10000,
+      action: { label: "Undo", onClick: async () => {
+        const current = latestTripRef.current;
+        if (!current || current.id !== baseline.id) return;
+        if (await commitChanges({ events: restoreEvents(current.events, baseline.events, removed) }, current)) toast.success("Event restored");
+      } },
+    });
   };
 
   const uploadToStorage = async (file: File, path: string): Promise<string> => {
@@ -1171,15 +1173,16 @@ export function WorkspacePage() {
 
   const canPickCoordinators = !!trip?.organizationId && !trip?.private;
   const handleOpenEditOrg = () => {
-    if (demoGate()) return;
+    if (isViewer || demoGate()) return;
     editBaseline.current = trip;
+    editorOriginal.current.org = contentKey({ organizer: trip.organizer ?? {}, coordinators: trip.coordinators ?? [] });
     setEditOrgData({ ...(trip.organizer ?? {}) });
     setEditCoordinators(trip.coordinators ?? []);
     setEditOrgOpen(true);
   };
   const handleSaveOrg = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (demoGate()) return;
+    if (isViewer || demoGate()) return;
     const org = editOrgData.name?.trim() ? editOrgData as Trip["organizer"] : undefined;
     // Left alone unless the team loaded, so a failed lookup can't clear the list; a private trip can't have any
     const coordinators = canPickCoordinators && teamMembers ? { coordinators: editCoordinators } : {};
@@ -1191,8 +1194,9 @@ export function WorkspacePage() {
   const unusedSavedInfo = savedInfo.filter(item => !hasSavedInfo(editInfoData, item));
 
   const handleOpenEditInfo = () => {
-    if (demoGate()) return;
+    if (isViewer || demoGate()) return;
     editBaseline.current = trip;
+    editorOriginal.current.info = contentKey(trip.info ?? []);
     setEditInfoData(trip.info ? trip.info.map(i => ({ ...i, documents: i.documents ? [...i.documents] : undefined })) : []);
     setEditInfoOpen(true);
   };
@@ -1207,7 +1211,8 @@ export function WorkspacePage() {
   };
   const handleSaveInfo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (demoGate()) return;
+    if (infoUploads) { toast("Wait for your attachments to finish uploading."); return; }
+    if (isViewer || demoGate()) return;
     const cleaned = editInfoData.filter(i => i.title.trim() || i.body.trim() || (i.documents && i.documents.length > 0));
     const save = async () => {
       if (!await commitChanges({ info: cleaned.length > 0 ? cleaned : undefined }, editBaseline.current, { allowClearInfo: true })) return;
@@ -1223,7 +1228,7 @@ export function WorkspacePage() {
   const TRIP_DOC_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.txt,.rtf,.csv,.ppt,.pptx,image/*";
 
   const handleTripDocFiles = async (files: File[]) => {
-    if (!files.length || !trip) return;
+    if (isViewer || !files.length || !trip) return;
     if (demoGate()) return;
     const MAX_SIZE = isFirebaseConfigured() && user?.id !== "demo" ? 50 * 1024 * 1024 : MAX_DOC_BYTES;
     const oversized = files.filter(f => f.size > MAX_SIZE);
@@ -1282,8 +1287,10 @@ export function WorkspacePage() {
   };
 
   const handleInfoPageDocFiles = async (files: File[], pageIdx: number) => {
-    if (!files.length || !trip) return;
+    if (isViewer || !files.length || !trip) return;
     if (demoGate()) return;
+    const pageId = editInfoData[pageIdx]?.id;
+    if (!pageId) return;
     const MAX_SIZE = isFirebaseConfigured() && user?.id !== "demo" ? 50 * 1024 * 1024 : MAX_DOC_BYTES;
     const accepted = files.filter(f => f.size <= MAX_SIZE);
     if (files.length > accepted.length) toast.error(`${files.length - accepted.length} file(s) too large, skipped`);
@@ -1302,20 +1309,21 @@ export function WorkspacePage() {
         uploadedAt: new Date().toISOString(),
       };
     });
+    setInfoUploads(n => n + 1);
     try {
       const newDocs = await Promise.all(uploads);
       setEditInfoData(prev => {
-        const updated = [...prev];
-        updated[pageIdx] = { ...updated[pageIdx], documents: [...(updated[pageIdx].documents || []), ...newDocs] };
-        return updated;
+        return prev.map(page => page.id === pageId ? { ...page, documents: [...(page.documents || []), ...newDocs] } : page);
       });
       toast.success(`${newDocs.length} file${newDocs.length > 1 ? "s" : ""} attached`, { id: toastId });
     } catch { toast.error("Upload failed", { id: toastId }); }
+    finally { setInfoUploads(n => n - 1); }
   };
 
   const lifecycle = lifecycleLabel(trip);
   /** Put a finished trip away, or bring it back. Travellers keep it on their phones either way. */
   const toggleArchived = () => {
+    if (isViewer || demoGate()) return;
     if (trip.archivedAt) {
       updateTrip(trip.id, { archivedAt: undefined });
       toast.success(`${trip.name} is back on the dashboard`);
@@ -1328,7 +1336,7 @@ export function WorkspacePage() {
   /** Hide a trip from everyone else on the team, owners and admins included, or share it again. Only its creator can. */
   const canSetPrivate = isOrgMember && trip.ownerId === user?.id;
   const togglePrivate = () => {
-    if (demoGate()) return;
+    if (isViewer || demoGate()) return;
     updateTrip(trip.id, { private: !trip.private });
     toast.success(trip.private
       ? `${trip.name} is shared with your team again`
@@ -1336,29 +1344,36 @@ export function WorkspacePage() {
   };
 
   const handleOpenEditTrip = () => {
-    if (demoGate()) return;
+    if (isViewer || demoGate()) return;
     editBaseline.current = trip;
-    setEditingTrip({
+    const details: Partial<Trip> = {
       name: trip.name,
       destination: trip.destination ?? "",
       attendees: trip.attendees,
       start: trip.start,
       end: trip.end,
-      status: trip.status,
       image: trip.image,
       imagePosition: trip.imagePosition,
       currency: trip.currency ?? "USD",
+      ...(trip.status !== "Published" ? { status: trip.status } : {}),
       organizer: trip.organizer ?? undefined,
       info: trip.info ? trip.info.map(i => ({ ...i })) : [],
-    });
+    };
+    editorOriginal.current.trip = contentKey(details);
+    setEditingTrip(details);
+    setTripErrors({});
     setEditTripOpen(true);
   };
 
   const handleSaveTrip = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (demoGate()) return;
+    if (isViewer || demoGate()) return;
     // Clean up organizer: null out if name is empty
-    const cleaned = { ...editingTrip };
+    const { status, ...details } = editingTrip;
+    const errors = tripDetailsErrors({ name: details.name ?? "", start: details.start ?? "", end: details.end ?? "" });
+    setTripErrors(errors);
+    if (Object.keys(errors).length) return;
+    const cleaned: Partial<Trip> = { ...details, name: details.name!.trim(), ...(editBaseline.current?.status !== "Published" && status && status !== "Published" ? { status } : {}) };
     if (cleaned.organizer && !cleaned.organizer.name?.trim()) {
       cleaned.organizer = undefined;
     }
@@ -1383,7 +1398,7 @@ export function WorkspacePage() {
   };
 
   const handleDeleteTrip = () => {
-    if (demoGate()) return;
+    if (isViewer || demoGate()) return;
     deleteTrip(trip.id);
     navigate("/dashboard");
     toast.success("Trip deleted");
@@ -1395,7 +1410,7 @@ export function WorkspacePage() {
 
   // Latest handlers for the command palette's trip actions; the listener is set up above the early return
   // eslint-disable-next-line react-hooks/refs -- latest-value ref, read or written on purpose; reviewed
-  paletteActions.current = { publish: () => setPublishConfirmOpen(true), share: handleShareTrip, email: handleSendEmail };
+  paletteActions.current = { publish: () => { if (!isViewer) setPublishConfirmOpen(true); }, share: handleShareTrip, email: () => { if (!isViewer) handleSendEmail(); } };
 
   return (
     <div className="flex flex-col h-screen bg-background w-full relative overflow-hidden">
@@ -1427,7 +1442,7 @@ export function WorkspacePage() {
                   <span className="font-bold">{p.name || "Team member"}</span>
                   {p.activeDay && (
                     <span className="text-muted-foreground ml-1">
-                      · Day {groupedEvents.findIndex(([d]) => d === p.activeDay) + 1 || "?"}
+                      · Day {tripDayNumber(trip.start, p.activeDay) ?? "?"}
                     </span>
                   )}
                 </TooltipContent>
@@ -1516,8 +1531,8 @@ export function WorkspacePage() {
                     <ShareNetwork className="h-4 w-4" /> <span className="hidden lg:inline">Share</span>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-56 bg-card border border-border shadow-2xl rounded-xl p-1">
-                    <DropdownMenuItem onClick={handleSendEmail} className={item}><EnvelopeOpen className="h-4 w-4 text-muted-foreground" /> Email itinerary</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setMessageOpen(true)} className={item}><Megaphone className="h-4 w-4 text-muted-foreground" /> Send a message</DropdownMenuItem>
+                    <DropdownMenuItem disabled={isViewer} onClick={handleSendEmail} className={item}><EnvelopeOpen className="h-4 w-4 text-muted-foreground" /> Email itinerary</DropdownMenuItem>
+                    <DropdownMenuItem disabled={isViewer} onClick={() => setMessageOpen(true)} className={item}><Megaphone className="h-4 w-4 text-muted-foreground" /> Send a message</DropdownMenuItem>
                     <DropdownMenuItem onClick={handleShareTrip} className={item}><ShareNetwork className="h-4 w-4 text-muted-foreground" /> Link and PIN</DropdownMenuItem>
                     <DropdownMenuSeparator className="bg-secondary" />
                     <DropdownMenuItem onClick={() => setPreviewOpen(true)} className={item}><Eye className="h-4 w-4" /> Preview itinerary</DropdownMenuItem>
@@ -1530,17 +1545,18 @@ export function WorkspacePage() {
                     <DotsThreeVertical className="h-4 w-4" weight="bold" /><span className="sr-only">More</span>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-56 bg-card border border-border shadow-2xl rounded-xl p-1">
-                    <DropdownMenuItem onClick={handleOpenEditTrip} className={item}><Pencil className="h-4 w-4" /> Edit details</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setReimportOpen(true)} className={item}><Upload className="h-4 w-4" /> Import from document</DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleGeocodeAll} disabled={geocoding} className={item}>{geocoding ? <SpinnerGap className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />} {geocoding ? "Geocoding..." : "Geocode locations"}</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setPhotosOpen(true)} className={item}><ImageSquare className="h-4 w-4" /> Event photos</DropdownMenuItem>
+                    {!isViewer && <DropdownMenuItem onClick={handleOpenEditTrip} className={item}><Pencil className="h-4 w-4" /> Edit details</DropdownMenuItem>}
+                    <DropdownMenuItem disabled={isViewer} onClick={() => setReimportOpen(true)} className={item}><Upload className="h-4 w-4" /> Import from document</DropdownMenuItem>
+                    {!isViewer && <DropdownMenuItem onClick={handleGeocodeAll} disabled={geocoding} className={item}>{geocoding ? <SpinnerGap className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />} {geocoding ? "Geocoding..." : "Geocode locations"}</DropdownMenuItem>}
+                    <DropdownMenuItem disabled={isViewer} onClick={() => setPhotosOpen(true)} className={item}><ImageSquare className="h-4 w-4" /> Event photos</DropdownMenuItem>
                     <DropdownMenuItem onClick={() => setHistoryOpen(true)} className={item}><ClockCounterClockwise className="h-4 w-4" /> History</DropdownMenuItem>
-                    {canSetPrivate && (
+                    {canSetPrivate && !isViewer && (
                       <DropdownMenuItem onClick={togglePrivate} className={item}>{trip.private ? <UsersThree className="h-4 w-4" /> : <LockSimple className="h-4 w-4" />} {trip.private ? "Share with team" : "Make private"}</DropdownMenuItem>
                     )}
                     {!isViewer && <DropdownMenuItem onClick={handleOpenEditOrg} className={item}><UsersThree className="h-4 w-4" /> Who's responsible</DropdownMenuItem>}
-                    <DropdownMenuItem onClick={toggleArchived} className={item}>{trip.archivedAt ? <ArrowCounterClockwise className="h-4 w-4" /> : <Archive className="h-4 w-4" />} {trip.archivedAt ? "Unarchive trip" : "Archive trip"}</DropdownMenuItem>
-                    {(!isOrgMember || canDeleteTrip) && (
+                    {!isViewer && trip.status === "Published" && <DropdownMenuItem onClick={() => setUnpublishOpen(true)} className="min-h-11 gap-2 text-sm"><EyeSlash className="h-4 w-4" /> Unpublish trip</DropdownMenuItem>}
+                    {!isViewer && <DropdownMenuItem onClick={toggleArchived} className={item}>{trip.archivedAt ? <ArrowCounterClockwise className="h-4 w-4" /> : <Archive className="h-4 w-4" />} {trip.archivedAt ? "Unarchive trip" : "Archive trip"}</DropdownMenuItem>}
+                    {(!isViewer && (!isOrgMember || canDeleteTrip)) && (
                       <>
                         <DropdownMenuSeparator className="bg-secondary" />
                         <DropdownMenuItem onClick={() => setDeleteConfirmOpen(true)} className={`${item} text-red-500 focus:text-red-500`}><Trash className="h-4 w-4" /> Delete trip</DropdownMenuItem>
@@ -1554,7 +1570,7 @@ export function WorkspacePage() {
                   type="button"
                   aria-label={`Switch to ${theme === "light" ? "Dim" : theme === "dim" ? "Dark" : "Light"} mode`}
                   onClick={toggleTheme}
-                  className="h-10 w-10 shrink-0 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors flex items-center justify-center"
+                  className="hidden sm:flex h-10 w-10 shrink-0 rounded-xl border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors items-center justify-center"
                 >
                   {theme === "light" ? <Sun className="h-4 w-4" /> : theme === "dim" ? <CircleHalf className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                 </button>
@@ -1568,57 +1584,64 @@ export function WorkspacePage() {
             <DropdownMenuTrigger aria-label="More actions" className="sm:hidden h-10 w-10 rounded-xl bg-card hover:bg-secondary text-muted-foreground hover:text-brand transition-all border border-border flex items-center justify-center cursor-pointer shadow-sm">
                 <DotsThreeVertical className="h-4 w-4" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-52 bg-card border border-border shadow-2xl rounded-xl p-1">
-              <DropdownMenuItem onClick={() => { setShowTasks(!showTasks); if (!showTasks) { setShowMap(false); setShowMobilePreview(false); setShowAssistant(false); setShowCosts(false); } }} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+            <DropdownMenuContent align="end" className="w-60 bg-card border border-border shadow-2xl rounded-xl p-1">
+              <DropdownMenuItem onClick={toggleTheme} className="min-h-11 gap-2 text-sm"><CircleHalf className="h-4 w-4" /> Switch to {theme === "light" ? "Dim" : theme === "dim" ? "Dark" : "Light"} mode</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <p className="px-3 py-2 text-xs font-semibold text-muted-foreground">Review</p>
+              <DropdownMenuItem onClick={() => { setShowTasks(!showTasks); if (!showTasks) { setShowMap(false); setShowMobilePreview(false); setShowAssistant(false); setShowCosts(false); } }} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <ListChecks className="h-4 w-4 text-brand" /> {showTasks ? "Hide Tasks" : "Tasks"}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => { setShowCosts(!showCosts); if (!showCosts) { setShowMap(false); setShowTasks(false); setShowMobilePreview(false); setShowAssistant(false); } }} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem onClick={() => { setShowCosts(!showCosts); if (!showCosts) { setShowMap(false); setShowTasks(false); setShowMobilePreview(false); setShowAssistant(false); } }} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <Wallet className="h-4 w-4 text-brand" /> {showCosts ? "Hide Costs" : "Costs"}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => { setShowMap(!showMap); if (!showMap) { setShowTasks(false); setShowMobilePreview(false); setShowAssistant(false); setShowCosts(false); } }} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem onClick={() => { setShowMap(!showMap); if (!showMap) { setShowTasks(false); setShowMobilePreview(false); setShowAssistant(false); setShowCosts(false); } }} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <MapIcon className="h-4 w-4 text-brand" /> {showMap ? "Hide Map" : "Show Map"}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => { setShowMobilePreview(!showMobilePreview); if (!showMobilePreview) { setShowMap(false); setShowTasks(false); setShowAssistant(false); setShowCosts(false); } }} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem onClick={() => { setShowMobilePreview(!showMobilePreview); if (!showMobilePreview) { setShowMap(false); setShowTasks(false); setShowAssistant(false); setShowCosts(false); } }} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <DeviceMobileCamera className="h-4 w-4 text-brand" /> {showMobilePreview ? "Hide Mobile" : "Mobile Preview"}
               </DropdownMenuItem>
               {!isViewer && (
-                <DropdownMenuItem onClick={() => { setShowAssistant(!showAssistant); if (!showAssistant) { setShowMap(false); setShowTasks(false); setShowMobilePreview(false); setShowCosts(false); } }} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+                <DropdownMenuItem onClick={() => { setShowAssistant(!showAssistant); if (!showAssistant) { setShowMap(false); setShowTasks(false); setShowMobilePreview(false); setShowCosts(false); } }} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                   <ChatCircleText className="h-4 w-4 text-brand" /> {showAssistant ? "Hide Assistant" : "Trip Assistant"}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => setPreviewOpen(true)} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem onClick={() => setPreviewOpen(true)} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <Eye className="h-4 w-4" /> Preview
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleOpenEditTrip} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuSeparator />
+              {!isViewer && <p className="px-3 py-2 text-xs font-semibold text-muted-foreground">Manage trip</p>}
+              <DropdownMenuItem disabled={isViewer} onClick={handleOpenEditTrip} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <Pencil className="h-4 w-4" /> Edit Trip
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setReimportOpen(true)} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem disabled={isViewer} onClick={() => setReimportOpen(true)} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <Upload className="h-4 w-4" /> Import from document
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setPhotosOpen(true)} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem disabled={isViewer} onClick={() => setPhotosOpen(true)} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <ImageSquare className="h-4 w-4" /> Event photos
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setHistoryOpen(true)} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              {!isViewer && trip.status === "Published" && <DropdownMenuItem onClick={() => setUnpublishOpen(true)} className="min-h-11 gap-2 text-sm"><EyeSlash className="h-4 w-4" /> Unpublish trip</DropdownMenuItem>}
+              <DropdownMenuItem onClick={() => setHistoryOpen(true)} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <ClockCounterClockwise className="h-4 w-4" /> History
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleGeocodeAll} disabled={geocoding} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem onClick={handleGeocodeAll} disabled={isViewer || geocoding} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 {geocoding ? <SpinnerGap className="h-4 w-4 animate-spin" /> : <MapPin className="h-4 w-4" />} {geocoding ? "Geocoding..." : "Geocode Locations"}
               </DropdownMenuItem>
               <DropdownMenuSeparator className="bg-secondary" />
-              <DropdownMenuItem onClick={handleShareTrip} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <p className="px-3 py-2 text-xs font-semibold text-muted-foreground">Share and export</p>
+              <DropdownMenuItem onClick={handleShareTrip} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <ShareNetwork className="h-4 w-4" /> Link and PIN
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleSendEmail} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem disabled={isViewer} onClick={handleSendEmail} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <EnvelopeOpen className="h-4 w-4" /> Email itinerary
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setMessageOpen(true)} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem disabled={isViewer} onClick={() => setMessageOpen(true)} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <Megaphone className="h-4 w-4" /> Send a message
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={handleExportPdf} disabled={exporting} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer">
+              <DropdownMenuItem onClick={handleExportPdf} disabled={exporting} className="min-h-11 flex items-center gap-2.5 text-sm font-medium rounded-lg cursor-pointer">
                 <FileText className="h-4 w-4" /> Export PDF
               </DropdownMenuItem>
               <DropdownMenuSeparator className="bg-secondary" />
-              {(!isOrgMember || canDeleteTrip) && (
+              {(!isViewer && (!isOrgMember || canDeleteTrip)) && (
                 <>
                   <DropdownMenuSeparator className="bg-secondary" />
                   <DropdownMenuItem onClick={() => setDeleteConfirmOpen(true)} className="flex items-center gap-2.5 text-xs font-medium rounded-lg cursor-pointer text-red-500 focus:text-red-500">
@@ -1630,23 +1653,24 @@ export function WorkspacePage() {
           </DropdownMenu>
 
           {/* Publishing always shows what travellers will see change first */}
-          <Button
+          {!isViewer && <Button
             onClick={() => setPublishConfirmOpen(true)}
             disabled={publishing}
             variant={pendingChanges === 0 ? "outline" : "default"}
-            aria-label={pendingChanges === 0 ? "Published and up to date. Publish again" : pendingChanges > 0 ? `Publish ${pendingChanges} changes` : "Publish trip"}
+            aria-label={pendingChanges === 0 ? "Published and up to date. Publish again" : pendingChanges > 0 ? "Publish saved changes" : "Publish trip"}
             title={pendingChanges === 0 ? "Travellers see the latest version" : pendingChanges > 0 ? "Travellers don't see these changes until you publish" : "Travellers can't see this trip until it's published"}
-            className="relative font-semibold h-9 w-9 sm:w-auto px-0 sm:px-4 rounded-lg gap-1.5"
+            className="relative font-semibold min-h-11 px-3 sm:px-4 rounded-lg gap-1.5"
           >
             {publishing ? <SpinnerGap className="h-4 w-4 animate-spin" /> : (
               <>
                 {pendingChanges === 0 ? <Check className="h-4 w-4" /> : <PaperPlaneTilt className="h-4 w-4 sm:hidden" />}
                 <span className="hidden sm:inline">
-                  {pendingChanges === 0 ? "Up to date" : pendingChanges > 0 ? `Publish ${pendingChanges} ${pendingChanges === 1 ? "change" : "changes"}` : "Publish"}
+                  {pendingChanges === 0 ? "Up to date" : pendingChanges > 0 ? "Publish changes" : "Publish"}
                 </span>
+                <span className="sm:hidden">{pendingChanges === 0 ? "Published" : "Publish"}</span>
               </>
             )}
-          </Button>
+          </Button>}
         </div>
       </header>
 
@@ -1691,7 +1715,7 @@ export function WorkspacePage() {
                       </div>
                       <div className="flex flex-col min-w-0 flex-1 gap-0.5">
                         <div className="flex items-center gap-2">
-                          <span className="text-[11px] text-muted-foreground">Day {i + 1}, {parseTripDate(date).toLocaleDateString("en-GB", { weekday: "short" })}</span>
+                          <span className="text-[11px] text-muted-foreground">Day {tripDayNumber(trip.start, date) ?? "—"}, {parseTripDate(date).toLocaleDateString("en-GB", { weekday: "short" })}</span>
                           {date === todayIso && <span className="rounded-md bg-primary/10 px-1.5 text-[10px] font-semibold text-foreground">Today</span>}
                           <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">{dayEvents.length}</span>
                         </div>
@@ -1715,7 +1739,7 @@ export function WorkspacePage() {
         <div className="flex-1 flex flex-row overflow-hidden relative">
           <main ref={printRef} className={`flex-1 min-w-0 flex flex-col relative bg-background overflow-y-auto transition-all duration-500 ${showMobilePreview && previewWidth ? "" : showMap || showTasks || showCosts || showMobilePreview || showAssistant ? "lg:w-[60%]" : "w-full"}`}>
             {/* Trip banner */}
-            <section data-workspace-hero className="relative h-auto min-h-[280px] sm:h-[340px] lg:h-[400px] w-full group overflow-hidden shrink-0">
+            <section data-workspace-hero className={`relative w-full group overflow-hidden shrink-0 ${coverExpanded ? "min-h-[280px] sm:h-[340px] lg:h-[400px]" : "min-h-[200px] sm:h-[220px]"}`}>
               <img src={trip.image} className="h-full w-full object-cover" style={{ objectPosition: objectPosition(trip.imagePosition) }} alt={trip.name} />
               {/* Multi-layer gradient for depth */}
               <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/40 to-black/5" />
@@ -1726,16 +1750,18 @@ export function WorkspacePage() {
                 <Badge className={`rounded-md px-2.5 py-1 text-xs font-medium border-none ${lifecycle === "Published" || lifecycle === "Active" ? "bg-primary text-primary-foreground" : "bg-white/20 text-white"}`}>
                   {lifecycle}
                 </Badge>
+                <button type="button" aria-expanded={coverExpanded} onClick={() => setCoverExpanded(value => !value)} className="ml-auto min-h-11 rounded-lg bg-black/40 px-3 text-xs font-medium text-white hover:bg-black/60 focus-visible:ring-2 focus-visible:ring-white">{coverExpanded ? "Compact view" : "Expand cover"}</button>
               </div>
 
               {/* Bottom: trip identity */}
-              <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 lg:p-8 z-20">
+              <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 z-20">
                 {trip.destination && (
                   <p className="text-xs font-medium text-white/80 mb-1.5">{trip.destination}</p>
                 )}
-                <h3 className="text-3xl lg:text-4xl font-bold tracking-tight leading-tight text-white mb-2">{trip.name}</h3>
+                <h3 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight text-white mb-2">{trip.name}</h3>
                 <p className="text-base font-medium text-white/90">{tripFactLine(trip)}{trip.attendees ? ` · ${trip.attendees}` : ""}</p>
                 <p className="text-sm text-white/70 mt-0.5">{shortDay(trip.start)} → {shortDay(trip.end)}{trip.coordinators?.length ? `, coordinator: ${trip.coordinators.map(c => c.name).join(", ")}` : ""}</p>
+                <p role="status" className="text-xs text-white/90 mt-2">{isViewer ? "Read-only workspace" : pendingChanges < 0 ? "Draft · Not yet published to travellers" : pendingChanges > 0 ? "Saved draft · Unpublished changes" : "Published · Travellers have the latest version"}</p>
               </div>
             </section>
 
@@ -1783,7 +1809,7 @@ export function WorkspacePage() {
             {/* Itinerary tab */}
             {activeTab === "itinerary" && (
               <>
-                <div className="px-3 sm:px-4 lg:px-10 pt-6 sm:pt-10 pb-32 w-full relative">
+                <div className="px-3 sm:px-4 lg:px-10 pt-5 sm:pt-6 pb-24 w-full relative">
 
                   {/* ── Organizer & Info strip (Travefy-inspired) ── */}
                   {(trip.organizer?.name || (trip.info && trip.info.length > 0) || (trip.documents && trip.documents.length > 0) || !isViewer) && (
@@ -1826,9 +1852,9 @@ export function WorkspacePage() {
                                   <span className="text-xs font-medium hidden sm:inline">Call</span>
                                 </a>
                               )}
-                              <button onClick={handleOpenEditOrg} aria-label="Edit organiser" className="h-10 w-10 rounded-xl bg-secondary border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors">
+                              {!isViewer && <button onClick={handleOpenEditOrg} aria-label="Edit organiser" className="h-10 w-10 rounded-xl bg-secondary border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors">
                                 <Pencil className="h-3.5 w-3.5" />
-                              </button>
+                              </button>}
                             </div>
                           </div>
                         </div>
@@ -1844,15 +1870,18 @@ export function WorkspacePage() {
                           onDrop={handleTripDocDrop}
                         >
                           <div className="p-5">
-                            <div className="flex items-center gap-2.5 mb-4">
+                            <div className="flex flex-wrap items-center gap-2.5 mb-3">
                               <FileText className="h-5 w-5 text-muted-foreground" />
-                              <h3 className="text-lg font-semibold tracking-tight text-foreground">Trip information</h3>
+                              <h3 className="text-base font-semibold tracking-tight text-foreground"><button type="button" disabled={!(trip.info?.length || trip.documents?.length)} aria-expanded={infoExpanded || !(trip.info?.length || trip.documents?.length)} aria-controls="workspace-trip-information" onClick={() => setInfoExpanded(value => !value)} className="flex min-h-11 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">Trip information {!!(trip.info?.length || trip.documents?.length) && <CaretRight className={`h-4 w-4 transition-transform ${infoExpanded ? "rotate-90" : ""}`} />}</button></h3>
                               <span className="text-xs font-medium text-muted-foreground bg-secondary px-2 py-0.5 rounded-md tabular-nums">{(trip.info?.length || 0) + (trip.documents?.length || 0)}</span>
-                              <button onClick={handleOpenEditInfo} className="ml-auto h-8 px-3 rounded-lg bg-secondary border border-border flex items-center gap-1.5 text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors">
+                              {!isViewer && <button onClick={handleOpenEditInfo} className="ml-auto min-h-11 px-3 rounded-lg bg-secondary border border-border flex items-center gap-1.5 text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors">
                                 <Pencil className="h-3 w-3" />
-                                <span className="text-[11px] font-medium">Edit</span>
-                              </button>
+                                <span className="text-xs font-medium">{trip.info?.length ? "Edit pages" : "Add information page"}</span>
+                              </button>}
                             </div>
+
+                            <div id="workspace-trip-information" hidden={!infoExpanded && !!(trip.info?.length || trip.documents?.length)}>
+                            {!trip.info?.length && <p className="mb-3 text-sm text-muted-foreground">Add meeting points, travel advice or emergency contacts for your travellers.</p>}
 
                             {/* Info emptied here while travellers still see the published pages: offer them back for review */}
                             {!isViewer && !trip.info?.length && (trip.publishedSnapshot?.info?.length ?? 0) > 0 && (
@@ -1955,7 +1984,7 @@ export function WorkspacePage() {
                                             className="w-full font-bold"
                                           />
                                         ) : (
-                                          <button type="button" onClick={() => handleOpenDocument(doc.url)} onDoubleClick={(e) => { e.stopPropagation(); setRenamingDocId(doc.id); setRenameValue(doc.name); }} className="text-left w-full">
+                                          <button type="button" onClick={() => handleOpenDocument(doc.url)} onDoubleClick={(e) => { if (isViewer) return; e.stopPropagation(); setRenamingDocId(doc.id); setRenameValue(doc.name); }} className="text-left w-full">
                                             <p className="text-sm font-bold text-foreground truncate">{doc.name}</p>
                                           </button>
                                         )}
@@ -1979,15 +2008,16 @@ export function WorkspacePage() {
                                 <button
                                   type="button"
                                   onClick={() => tripDocInputRef.current?.click()}
-                                  className={`w-full py-2.5 px-4 rounded-xl border-2 border-dashed transition-all flex flex-col items-center gap-1.5 ${tripDocDragOver ? "border-brand bg-brand/10 dark:bg-brand/10" : "border-border hover:border-brand/40 bg-slate-50/50 dark:bg-[#080808]"}`}
+                                  className={`min-h-11 px-3 rounded-lg border border-dashed transition-colors inline-flex items-center gap-2 ${tripDocDragOver ? "border-brand bg-brand/10 dark:bg-brand/10" : "border-border hover:border-brand/40 bg-slate-50/50 dark:bg-[#080808]"}`}
                                 >
                                   <Upload className={`h-5 w-5 ${tripDocDragOver ? "text-brand" : "text-muted-foreground"}`} />
                                   <span className="text-xs font-medium text-muted-foreground">
-                                    {tripDocDragOver ? "Drop to upload" : "Drop files here or click to upload"}
+                                    {tripDocDragOver ? "Drop to upload" : "Attach documents"}
                                   </span>
                                 </button>
                               </div>
                             )}
+                            </div>
                           </div>
                         </div>
                       )}
@@ -2002,7 +2032,7 @@ export function WorkspacePage() {
                     return needs > 0 && (
                       <div className="mb-6 ml-0 sm:ml-8 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-secondary px-4 py-3">
                         <p className="text-sm text-foreground">{needs} {needs === 1 ? "event has" : "events have"} a repeated or missing photo.</p>
-                        <Button type="button" size="sm" variant="outline" onClick={() => setPhotosOpen(true)}>Review photos</Button>
+                        <Button type="button" size="sm" variant="outline" disabled={isViewer} onClick={() => setPhotosOpen(true)}>Review photos</Button>
                       </div>
                     );
                   })()}
@@ -2021,16 +2051,18 @@ export function WorkspacePage() {
                   <div data-compact-days className="space-y-8">
                     {groupedEvents.length > 0 ? (
                     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-                      {groupedEvents.map(([date, events], dayIdx) => (
+                      {groupedEvents.map(([date, events]) => (
                         <div key={date} id={`day-${date}`} className="scroll-mt-6">
-                          <DaySection dayNumber={dayIdx + 1} count={events.length} date={parseTripDate(date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()} onAddEvent={() => handleAddEvent("activity", date)}>
+                          <DaySection dayNumber={tripDayNumber(trip.start, date)} count={events.length} date={parseTripDate(date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()} onAddEvent={isViewer ? undefined : () => handleAddEvent("activity", date)}>
                             <SortableContext items={events.map(e => e.id)} strategy={verticalListSortingStrategy}>
                               <div className="ml-0 sm:ml-8 rounded-xl border border-border bg-card shadow-sm divide-y divide-border [&>*:first-child>:last-child]:rounded-t-xl [&>*:last-child>:last-child]:rounded-b-xl [&>*:first-child_.group]:rounded-t-xl [&>*:last-child_.group]:rounded-b-xl">
+                                {events.length === 0 && <p className="px-4 py-5 text-sm text-muted-foreground">{viewAsId ? "No events for this traveller on this day." : isViewer ? "No events planned." : "No events planned. Leave this day free or add an event."}</p>}
                                 {events.map(event => (
                                   <SortableEventCard
                                     key={event.id}
                                     event={event}
-                                    onClick={() => handleEditEvent(event)}
+                                    readOnly={isViewer}
+                                    onClick={() => isViewer ? setReadOnlyEvent(event) : handleEditEvent(event)}
                                     onDuplicate={() => handleDuplicateEvent(event.id)}
                                     onDelete={() => handleDeleteEvent(event.id)}
                                     assignedPeople={
@@ -2079,7 +2111,7 @@ export function WorkspacePage() {
             )}
 
             {activeTab === "people" && (
-              <div className="px-3 sm:px-4 lg:px-10 pt-6 sm:pt-10 pb-32 w-full">
+              <div className="px-3 sm:px-4 lg:px-10 pt-5 sm:pt-6 pb-24 w-full">
                 <div className="w-full space-y-8">
                   {/* Trip Travelers */}
                   <div>
@@ -2626,7 +2658,7 @@ export function WorkspacePage() {
                 </button>
               </div>
               <div className="flex-1 min-h-0">
-                <TripMap theme={theme} trip={trip} />
+                <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading map…</p>}><TripMap theme={theme} trip={trip} /></Suspense>
               </div>
             </aside>
           )}
@@ -2646,8 +2678,9 @@ export function WorkspacePage() {
                 </button>
               </div>
               <TaskChecklist
+                readOnly={isViewer}
                 tasks={trip.tasks ?? []}
-                onUpdate={(tasks) => updateTrip(trip.id, { tasks })}
+                onUpdate={(tasks) => { if (!isViewer && !demoGate()) updateTrip(trip.id, { tasks }); }}
                 travelers={trip.travelers}
               />
             </aside>
@@ -2667,7 +2700,7 @@ export function WorkspacePage() {
                   <X className="h-3.5 w-3.5 text-muted-foreground" />
                 </button>
               </div>
-              <CostSummary trip={trip} onOpenEvent={handleEditEvent} onEditBudget={handleOpenEditTrip} />
+              <CostSummary trip={trip} onOpenEvent={event => isViewer ? setReadOnlyEvent(event) : handleEditEvent(event)} onEditBudget={isViewer ? undefined : handleOpenEditTrip} />
             </aside>
           )}
           {showMobilePreview && (
@@ -2722,6 +2755,22 @@ export function WorkspacePage() {
         </div>
       </div>
 
+      <Dialog open={!!readOnlyEvent} onOpenChange={open => { if (!open) setReadOnlyEvent(null); }}>
+        <DialogContent showCloseButton className="max-w-lg max-h-[90dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{readOnlyEvent?.title || "Event details"}</DialogTitle></DialogHeader>
+          {readOnlyEvent && <EventPhonePreview ev={readOnlyEvent} trip={trip} onBack={() => setReadOnlyEvent(null)} onOpenEvent={setReadOnlyEvent} />}
+        </DialogContent>
+      </Dialog>
+      <ConfirmDialog
+        open={!!discardEditor}
+        onOpenChange={open => { if (!open) setDiscardEditor(null); }}
+        title="Discard unsaved changes?"
+        description="Your changes in this editor have not been saved. Keep editing to save them, or discard them to close."
+        cancelLabel="Keep editing"
+        confirmLabel="Discard changes"
+        destructive
+        onConfirm={() => { if (discardEditor) closeEditor(discardEditor); setDiscardEditor(null); }}
+      />
       {/* Event Edit Dialog - full screen */}
       <ConfirmDialog
         open={!!confirmClearInfo}
@@ -2747,6 +2796,7 @@ export function WorkspacePage() {
         onOpenChange={setDiscardPromptOpen}
         title="Discard changes?"
         description="Your unsaved changes to this event will be lost."
+        cancelLabel="Keep editing"
         confirmLabel="Discard"
         destructive
         onConfirm={discardEventChanges}
@@ -2758,9 +2808,9 @@ export function WorkspacePage() {
             {/* Header */}
             <div className="px-4 sm:px-8 py-4 sm:py-6 border-b border-border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shrink-0">
               <div>
-                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+                <DialogTitle className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
                   {editingEvent?.title ? "Edit event" : "New event"}
-                </h2>
+                </DialogTitle>
                 <p className="text-xs text-muted-foreground mt-1">Anything left blank can be filled in later.</p>
               </div>
               {/* Status: a quiet switch beside the title, so it doesn't outshout the event */}
@@ -2850,18 +2900,18 @@ export function WorkspacePage() {
                       value={editingEvent?.title || ""}
                       onChange={e => { setEditingEvent(prev => prev ? { ...prev, title: e.target.value } : null); if (eventErrors.title) setEventErrors(prev => ({ ...prev, title: undefined })); }}
                       placeholder="What's happening? e.g. Transfer to hotel"
-                      aria-invalid={!!eventErrors.title}
+                      aria-invalid={!!eventErrors.title} aria-describedby={eventErrors.title ? "event-title-error" : undefined}
                       className="w-full h-12 px-3.5 text-xl font-semibold tracking-tight bg-background border-border rounded-lg focus-visible:border-brand focus-visible:ring-0 md:text-xl"
                     />
-                    {eventErrors.title && <p className="text-[11px] font-semibold text-red-500">{eventErrors.title}</p>}
+                    {eventErrors.title && <p id="event-title-error" role="alert" className="text-[11px] font-semibold text-red-500">{eventErrors.title}</p>}
                   </div>
 
                   {/* Date + Time */}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">{editingEvent?.type === "hotel" && editingEvent?.isCheckout ? "Check-out date" : "Date"}</Label>
+                      <Label htmlFor="event-date" className="text-xs font-medium text-muted-foreground">{editingEvent?.type === "hotel" && editingEvent?.isCheckout ? "Check-out date" : "Date"}</Label>
                       <Popover>
-                        <PopoverTrigger className={cn(
+                        <PopoverTrigger id="event-date" aria-invalid={!!eventErrors.date} aria-describedby={eventErrors.date ? "event-date-error" : undefined} className={cn(
                           "w-full h-9 flex items-center gap-2 px-3 rounded-lg text-sm font-medium bg-card border border-border hover:border-brand/50 transition-colors text-left",
                           editingEvent?.date ? "text-foreground" : "text-muted-foreground"
                         )}>
@@ -2880,13 +2930,13 @@ export function WorkspacePage() {
                             }); }} initialFocus />
                         </PopoverContent>
                       </Popover>
-                      {eventErrors.date && <p className="text-[11px] font-semibold text-red-500">{eventErrors.date}</p>}
+                      {eventErrors.date && <p id="event-date-error" role="alert" className="text-[11px] font-semibold text-red-500">{eventErrors.date}</p>}
                     </div>
                     {/* An overnight is a night in a stay already checked into: no time of its own */}
                     {!(editingEvent?.type === "hotel" && editingEvent?.isOvernight) && <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">{editingEvent?.type === "hotel" ? (editingEvent.isCheckout ? "Check-out time" : "Check-in time") : "Start time"}</Label>
-                      <Input value={editingEvent?.time || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, time: e.target.value } : null); if (eventErrors.time) setEventErrors(prev => ({ ...prev, time: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, time: f } : null); setEventErrors(prev => ({ ...prev, time: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder={editingEvent?.type === "hotel" ? (editingEvent.isCheckout ? "11:00" : "15:00") : "10:30"} aria-invalid={!!eventErrors.time} className={`h-9 text-sm font-medium bg-card text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors ${eventErrors.time ? "border-red-500" : "border-border"}`} />
-                      {eventErrors.time && <p className="text-[11px] font-semibold text-red-500">{eventErrors.time}</p>}
+                      <Label htmlFor="workspace-field-1" className="text-xs font-medium text-muted-foreground">{editingEvent?.type === "hotel" ? (editingEvent.isCheckout ? "Check-out time" : "Check-in time") : "Start time"}</Label>
+                      <Input id="workspace-field-1" value={editingEvent?.time || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, time: e.target.value } : null); if (eventErrors.time) setEventErrors(prev => ({ ...prev, time: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, time: f } : null); setEventErrors(prev => ({ ...prev, time: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder={editingEvent?.type === "hotel" ? (editingEvent.isCheckout ? "11:00" : "15:00") : "10:30"} aria-invalid={!!eventErrors.time} aria-describedby={eventErrors.time ? "event-time-error" : undefined} className={`h-9 text-sm font-medium bg-card text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors ${eventErrors.time ? "border-red-500" : "border-border"}`} />
+                      {eventErrors.time && <p id="event-time-error" role="alert" className="text-[11px] font-semibold text-red-500">{eventErrors.time}</p>}
                     </div>}
                   </div>
 
@@ -2947,7 +2997,7 @@ export function WorkspacePage() {
                   {/* Transfer type selector */}
                   {editingEvent?.type === "transfer" && (
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-muted-foreground">Transport type</label>
+                      <p id="transport-type-label" className="text-xs font-medium text-muted-foreground">Transport type</p>
                       <div className="flex gap-2">
                         {([
                           { value: "car", label: "Car", Icon: Car },
@@ -2980,17 +3030,17 @@ export function WorkspacePage() {
                   {editingEvent?.type === "transfer" && (
                     <div className="space-y-3">
                       <div className="space-y-1.5">
-                        <Label className="text-xs font-medium text-muted-foreground">Meeting point</Label>
-                        <Input value={editingEvent?.meetingPoint || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, meetingPoint: e.target.value } : null)} spellCheck placeholder="e.g., Exit B, Arrivals hall" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                        <Label htmlFor="workspace-field-2" className="text-xs font-medium text-muted-foreground">Meeting point</Label>
+                        <Input id="workspace-field-2" value={editingEvent?.meetingPoint || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, meetingPoint: e.target.value } : null)} spellCheck placeholder="e.g., Exit B, Arrivals hall" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                       </div>
                       <div className="grid grid-cols-2 gap-4">
                         <div className="space-y-1.5">
-                          <Label className="text-xs font-medium text-muted-foreground">Driver or guide</Label>
-                          <Input value={editingEvent?.contactName || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, contactName: e.target.value } : null)} placeholder="e.g., Somchai" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                          <Label htmlFor="workspace-field-3" className="text-xs font-medium text-muted-foreground">Driver or guide</Label>
+                          <Input id="workspace-field-3" value={editingEvent?.contactName || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, contactName: e.target.value } : null)} placeholder="e.g., Somchai" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                         </div>
                         <div className="space-y-1.5">
-                          <Label className="text-xs font-medium text-muted-foreground">Their phone</Label>
-                          <Input type="tel" value={editingEvent?.contactPhone || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, contactPhone: e.target.value } : null)} placeholder="e.g., +66 81 234 5678" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                          <Label htmlFor="workspace-field-4" className="text-xs font-medium text-muted-foreground">Their phone</Label>
+                          <Input id="workspace-field-4" type="tel" value={editingEvent?.contactPhone || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, contactPhone: e.target.value } : null)} placeholder="e.g., +66 81 234 5678" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                         </div>
                       </div>
                       <p className="text-[11px] text-muted-foreground">Travellers see these in the app, unlike notes and supplier.</p>
@@ -3001,9 +3051,9 @@ export function WorkspacePage() {
                   {editingEvent?.type === "hotel" && !editingEvent?.isOvernight && !editingEvent?.isCheckout && (
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-1.5">
-                        <Label className="text-xs font-medium text-muted-foreground">Check-out time</Label>
-                        <Input value={editingEvent?.endTime || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, endTime: e.target.value } : null); setEventErrors(prev => ({ ...prev, endTime: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, endTime: f } : null); setEventErrors(prev => ({ ...prev, endTime: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder="11:00" aria-invalid={!!eventErrors.endTime} className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
-                        {eventErrors.endTime && <p className="text-[11px] font-semibold text-red-500">{eventErrors.endTime}</p>}
+                        <Label htmlFor="workspace-field-5" className="text-xs font-medium text-muted-foreground">Check-out time</Label>
+                        <Input id="workspace-field-5" value={editingEvent?.endTime || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, endTime: e.target.value } : null); setEventErrors(prev => ({ ...prev, endTime: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, endTime: f } : null); setEventErrors(prev => ({ ...prev, endTime: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder="11:00" aria-invalid={!!eventErrors.endTime} aria-describedby={eventErrors.endTime ? "event-endTime-error" : undefined} className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                        {eventErrors.endTime && <p id="event-endTime-error" role="alert" className="text-[11px] font-semibold text-red-500">{eventErrors.endTime}</p>}
                       </div>
                     </div>
                   )}
@@ -3012,8 +3062,8 @@ export function WorkspacePage() {
                   {(editingEvent?.type === "activity" || editingEvent?.type === "dining" || editingEvent?.type === "transfer") && (
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-1.5">
-                        <Label className="text-xs font-medium text-muted-foreground">End time</Label>
-                        <Input value={editingEvent?.endTime || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, endTime: e.target.value } : null); setEventErrors(prev => ({ ...prev, endTime: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, endTime: f } : null); setEventErrors(prev => ({ ...prev, endTime: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder="14:00" aria-invalid={!!eventErrors.endTime} className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                        <Label htmlFor="workspace-field-6" className="text-xs font-medium text-muted-foreground">End time</Label>
+                        <Input id="workspace-field-6" value={editingEvent?.endTime || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, endTime: e.target.value } : null); setEventErrors(prev => ({ ...prev, endTime: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, endTime: f } : null); setEventErrors(prev => ({ ...prev, endTime: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder="14:00" aria-invalid={!!eventErrors.endTime} aria-describedby={eventErrors.endTime ? "event-endTime-error" : undefined} className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                         {(() => {
                           // A same-day end before the start is almost always a typo or a misread document
                           const start = parseTimeInput(editingEvent?.time), end = parseTimeInput(editingEvent?.endTime);
@@ -3021,11 +3071,11 @@ export function WorkspacePage() {
                             ? <p className="text-[11px] text-amber-600 dark:text-amber-400">Ends before it starts ({start}). Check the times.</p>
                             : null;
                         })()}
-                        {eventErrors.endTime && <p className="text-[11px] font-semibold text-red-500">{eventErrors.endTime}</p>}
+                        {eventErrors.endTime && <p id="event-endTime-error" role="alert" className="text-[11px] font-semibold text-red-500">{eventErrors.endTime}</p>}
                       </div>
                       <div className="space-y-1.5">
-                        <Label className="text-xs font-medium text-muted-foreground">Duration</Label>
-                        <Input value={editingEvent?.duration || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, duration: e.target.value } : null)} placeholder="e.g., 3h 30m" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                        <Label htmlFor="workspace-field-7" className="text-xs font-medium text-muted-foreground">Duration</Label>
+                        <Input id="workspace-field-7" value={editingEvent?.duration || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, duration: e.target.value } : null)} placeholder="e.g., 3h 30m" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                       </div>
                     </div>
                   )}
@@ -3230,15 +3280,15 @@ export function WorkspacePage() {
                   {/* Supplier + Conf# */}
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">Supplier</Label>
-                      <Input list="known-suppliers" value={editingEvent?.supplier || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, supplier: e.target.value } : null)} placeholder="e.g., Qatar Airways" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                      <Label htmlFor="workspace-field-8" className="text-xs font-medium text-muted-foreground">Supplier</Label>
+                      <Input id="workspace-field-8" list="known-suppliers" value={editingEvent?.supplier || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, supplier: e.target.value } : null)} placeholder="e.g., Qatar Airways" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                       <datalist id="known-suppliers">
                         {knownSuppliers.map(name => <option key={name} value={name} />)}
                       </datalist>
                     </div>
                     {!(editingEvent?.type === "hotel" && (editingEvent?.isOvernight || editingEvent?.isCheckout)) && <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">Booking reference</Label>
-                      <Input value={editingEvent?.confNumber || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, confNumber: e.target.value } : null)} placeholder="e.g., ABC123" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                      <Label htmlFor="workspace-field-9" className="text-xs font-medium text-muted-foreground">Booking reference</Label>
+                      <Input id="workspace-field-9" value={editingEvent?.confNumber || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, confNumber: e.target.value } : null)} placeholder="e.g., ABC123" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                     </div>}
                   </div>
 
@@ -3253,8 +3303,8 @@ export function WorkspacePage() {
 
                   {/* Price */}
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-muted-foreground">Price</Label>
-                    <Input value={editingEvent?.price || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, price: e.target.value } : null)} placeholder="e.g., 1,200 per person" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
+                    <Label htmlFor="workspace-field-10" className="text-xs font-medium text-muted-foreground">Price</Label>
+                    <Input id="workspace-field-10" value={editingEvent?.price || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, price: e.target.value } : null)} placeholder="e.g., 1,200 per person" className="h-9 text-sm font-medium bg-card border-border text-foreground rounded-lg hover:border-brand/50 focus-visible:border-brand focus-visible:ring-0 transition-colors" />
                   </div>
 
                   {/* Type-specific fields */}
@@ -3276,22 +3326,22 @@ export function WorkspacePage() {
                               { key: "gate", label: "Gate" },
                             ].map(f => (
                               <div key={f.key} className="space-y-1.5">
-                                <Label className="text-xs font-medium text-muted-foreground">{f.label}</Label>
-                                <Input value={((editingEvent as unknown as Record<string, string | undefined>)[f.key] ?? "") || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, [f.key]: e.target.value } : null)} className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
+                                <Label htmlFor={"workspace-field-11-" + f.key} className="text-xs font-medium text-muted-foreground">{f.label}</Label>
+                                <Input id={"workspace-field-11-" + f.key} value={((editingEvent as unknown as Record<string, string | undefined>)[f.key] ?? "") || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, [f.key]: e.target.value } : null)} className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
                               </div>
                             ))}
                             <div className="space-y-1.5">
-                              <Label className="text-xs font-medium text-muted-foreground">Arrival time</Label>
-                              <Input value={editingEvent?.endTime || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, endTime: e.target.value } : null); setEventErrors(prev => ({ ...prev, endTime: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, endTime: f } : null); setEventErrors(prev => ({ ...prev, endTime: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder="e.g., 14:30" aria-invalid={!!eventErrors.endTime} className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
-                              {eventErrors.endTime && <p className="text-[11px] font-semibold text-red-500">{eventErrors.endTime}</p>}
+                              <Label htmlFor="workspace-field-12" className="text-xs font-medium text-muted-foreground">Arrival time</Label>
+                              <Input id="workspace-field-12" value={editingEvent?.endTime || ""} onChange={e => { setEditingEvent(prev => prev ? { ...prev, endTime: e.target.value } : null); setEventErrors(prev => ({ ...prev, endTime: undefined })); }} onBlur={e => { const f = formatTimeInput(e.target.value); if (f !== e.target.value) setEditingEvent(prev => prev ? { ...prev, endTime: f } : null); setEventErrors(prev => ({ ...prev, endTime: isValidTimeInput(e.target.value) ? undefined : TIME_INPUT_ERROR })); }} placeholder="e.g., 14:30" aria-invalid={!!eventErrors.endTime} aria-describedby={eventErrors.endTime ? "event-endTime-error" : undefined} className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
+                              {eventErrors.endTime && <p id="event-endTime-error" role="alert" className="text-[11px] font-semibold text-red-500">{eventErrors.endTime}</p>}
                             </div>
                             <div className="space-y-1.5">
-                              <Label className="text-xs font-medium text-muted-foreground">Duration</Label>
-                              <Input value={editingEvent?.duration || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, duration: e.target.value } : null)} placeholder="e.g., 3h 30m" className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
+                              <Label htmlFor="workspace-field-13" className="text-xs font-medium text-muted-foreground">Duration</Label>
+                              <Input id="workspace-field-13" value={editingEvent?.duration || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, duration: e.target.value } : null)} placeholder="e.g., 3h 30m" className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
                             </div>
                             <div className="col-span-2 space-y-1.5">
-                              <Label className="text-xs font-medium text-muted-foreground">Seat or ticket details</Label>
-                              <Input value={editingEvent?.seatDetails || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, seatDetails: e.target.value } : null)} placeholder="e.g., 14A, 14B - Business Class" className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
+                              <Label htmlFor="workspace-field-14" className="text-xs font-medium text-muted-foreground">Seat or ticket details</Label>
+                              <Input id="workspace-field-14" value={editingEvent?.seatDetails || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, seatDetails: e.target.value } : null)} placeholder="e.g., 14A, 14B - Business Class" className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
                             </div>
                           </>
                         ) : (
@@ -3303,9 +3353,9 @@ export function WorkspacePage() {
                               const isValid = parsed && !isNaN(parsed.getTime());
                               return (
                                 <div key={f.key} className="space-y-1.5">
-                                  <label className="text-xs font-medium text-muted-foreground">{f.label}</label>
+                                  <label htmlFor={`event-${f.key}`} className="text-xs font-medium text-muted-foreground">{f.label}</label>
                                   <Popover>
-                                    <PopoverTrigger className={cn(
+                                    <PopoverTrigger id={`event-${f.key}`} aria-invalid={f.key === "checkout" && !!eventErrors.checkout} aria-describedby={f.key === "checkout" && eventErrors.checkout ? "event-checkout-error" : undefined} className={cn(
                                       "w-full h-9 flex items-center gap-2 px-3 rounded-lg text-sm bg-background border border-border hover:border-brand/50 transition-colors text-left",
                                       isValid ? "text-foreground font-semibold" : "text-muted-foreground"
                                     )}>
@@ -3323,12 +3373,13 @@ export function WorkspacePage() {
                                         })} initialFocus />
                                     </PopoverContent>
                                   </Popover>
+                                  {f.key === "checkout" && eventErrors.checkout && <p id="event-checkout-error" role="alert" className="text-sm text-destructive">{eventErrors.checkout}</p>}
                                 </div>
                               );
                             })}
                             <div className="space-y-1.5">
-                              <Label className="text-xs font-medium text-muted-foreground">Room type</Label>
-                              <Input value={editingEvent?.roomType || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, roomType: e.target.value } : null)} className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
+                              <Label htmlFor="workspace-field-15" className="text-xs font-medium text-muted-foreground">Room type</Label>
+                              <Input id="workspace-field-15" value={editingEvent?.roomType || ""} onChange={e => setEditingEvent(prev => prev ? { ...prev, roomType: e.target.value } : null)} className="h-9 text-sm bg-card border-border text-foreground rounded-lg focus-visible:border-brand focus-visible:ring-0" />
                             </div>
                           </>
                         )}
@@ -3588,25 +3639,25 @@ export function WorkspacePage() {
                 {/* Description (visible to travelers) */}
                 <div className="p-3 sm:p-4 border-t border-border bg-card space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-medium text-muted-foreground">Description (Visible to Travelers)</Label>
+                    <Label htmlFor="event-description" className="text-xs font-medium text-muted-foreground">Description (Visible to Travelers)</Label>
                     <button type="button" onClick={() => handleFixSpelling("description")} disabled={!!proofreading || !editingEvent?.description?.trim()} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                       {proofreading === "description" ? <SpinnerGap className="h-3.5 w-3.5 animate-spin" /> : <TextAa className="h-3.5 w-3.5" />}
                       {proofreading === "description" ? "Checking…" : "Fix spelling"}
                     </button>
                   </div>
-                  <Textarea value={editingEvent?.description || ""} readOnly={proofreading === "description"} onChange={e => setEditingEvent(prev => prev ? { ...prev, description: e.target.value } : null)} placeholder="Public-facing description travelers will see..." className="rounded-lg h-14 sm:h-20 text-sm font-medium bg-background border-border text-foreground resize-none focus-visible:border-brand focus-visible:ring-0" />
+                  <Textarea id="event-description" value={editingEvent?.description || ""} readOnly={proofreading === "description"} onChange={e => setEditingEvent(prev => prev ? { ...prev, description: e.target.value } : null)} placeholder="Public-facing description travelers will see..." className="rounded-lg h-14 sm:h-20 text-sm font-medium bg-background border-border text-foreground resize-none focus-visible:border-brand focus-visible:ring-0" />
                 </div>
 
                 {/* Notes */}
                 <div className="p-3 sm:p-4 border-t border-border bg-card space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <Label className="text-xs font-medium text-muted-foreground">Agent Notes (Internal)</Label>
+                    <Label htmlFor="event-notes" className="text-xs font-medium text-muted-foreground">Agent Notes (Internal)</Label>
                     <button type="button" onClick={() => handleFixSpelling("notes")} disabled={!!proofreading || !editingEvent?.notes?.trim()} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                       {proofreading === "notes" ? <SpinnerGap className="h-3.5 w-3.5 animate-spin" /> : <TextAa className="h-3.5 w-3.5" />}
                       {proofreading === "notes" ? "Checking…" : "Fix spelling"}
                     </button>
                   </div>
-                  <Textarea value={editingEvent?.notes || ""} readOnly={proofreading === "notes"} onChange={e => setEditingEvent(prev => prev ? { ...prev, notes: e.target.value } : null)} className="rounded-lg h-14 sm:h-20 text-sm font-medium bg-background border-border text-foreground resize-none focus-visible:border-brand focus-visible:ring-0" />
+                  <Textarea id="event-notes" value={editingEvent?.notes || ""} readOnly={proofreading === "notes"} onChange={e => setEditingEvent(prev => prev ? { ...prev, notes: e.target.value } : null)} className="rounded-lg h-14 sm:h-20 text-sm font-medium bg-background border-border text-foreground resize-none focus-visible:border-brand focus-visible:ring-0" />
                 </div>
               </div>
                 </TabsContent>
@@ -3675,11 +3726,11 @@ export function WorkspacePage() {
         onOpenChange={setShareOpen}
         tripId={trip.id}
         tripName={trip.name}
-        onPublish={() => { setShareOpen(false); setPublishConfirmOpen(true); }}
+        onPublish={isViewer ? undefined : () => { setShareOpen(false); setPublishConfirmOpen(true); }}
         publishing={publishing}
         notInvited={(trip.travelers ?? []).filter(t => !t.invitedAt).length}
         travellerCount={(trip.travelers ?? []).length}
-        onEmailTravellers={() => { setShareOpen(false); handleSendEmail(); }}
+        onEmailTravellers={isViewer ? undefined : () => { setShareOpen(false); handleSendEmail(); }}
       />
 
       {messageOpen && <MessageDialog open onOpenChange={setMessageOpen} trips={[trip]} />}
@@ -3687,14 +3738,15 @@ export function WorkspacePage() {
       <ConfirmDialog
         open={publishConfirmOpen}
         onOpenChange={setPublishConfirmOpen}
-        title={pendingChanges > 0 ? `Publish ${pendingChanges} ${pendingChanges === 1 ? "change" : "changes"}?` : "Publish this trip?"}
+        title={pendingChanges > 0 ? "Publish saved changes?" : "Publish this trip?"}
         description={pendingChanges > 0
           ? `Travellers on ${trip.name} get the latest version${pendingList.notified.length ? " and a notification about what changed" : ""}.`
-          : `Travellers can open ${trip.name} and get a notification that it's published.`}
+          : pendingChanges === 0 ? "Travellers already have the latest version. Publishing again does not send a change notification." : `Travellers can open ${trip.name} and get a notification that it's published.`}
         confirmLabel="Publish"
         onConfirm={handlePublish}
         subject={{ title: trip.name, subtitle: trip.destination, image: trip.image }}
         details={<div className="space-y-3">
+          {pendingChanges > 0 && <p className="text-sm text-muted-foreground">All saved changes are included, even those that do not send a notification.</p>}
           {/* Check it as travellers will, before it goes out */}
           <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => { setPublishConfirmOpen(false); setPreviewOpen(true); }}>
             <Eye /> Preview what travellers see
@@ -3714,6 +3766,20 @@ export function WorkspacePage() {
         </div>}
       />
 
+      <ConfirmDialog
+        open={unpublishOpen}
+        onOpenChange={setUnpublishOpen}
+        title="Unpublish this trip?"
+        description="Your saved work stays in the workspace. Publish again when you are ready to make the trip available to travellers."
+        confirmLabel="Unpublish trip"
+        onConfirm={async () => {
+          if (isViewer || demoGate()) return;
+          const latest = latestTripRef.current ?? trip;
+          await saveTrip(latest.id, { status: "Draft" }, latest);
+          toast.success("Trip unpublished. Your saved work is still here.");
+        }}
+      />
+
       <SendInviteModal
         open={sendInviteOpen}
         onOpenChange={open => { setSendInviteOpen(open); if (!open) setInvitePreselect(undefined); }}
@@ -3730,7 +3796,7 @@ export function WorkspacePage() {
       />
 
       {/* Edit Trip Dialog */}
-      <Dialog open={editTripOpen} onOpenChange={setEditTripOpen}>
+      <Dialog open={editTripOpen} onOpenChange={open => requestEditorClose("trip", open)}>
         <DialogContent className="max-w-2xl bg-card rounded-xl border border-border shadow-2xl overflow-hidden p-0 flex flex-col max-h-[calc(100dvh-2rem)]">
           <form onSubmit={handleSaveTrip} className="flex flex-col min-h-0 flex-1">
             <DialogHeader className="px-8 pt-8 pb-5 border-b border-border shrink-0">
@@ -3768,24 +3834,25 @@ export function WorkspacePage() {
                 </div>
                 <div className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-medium text-muted-foreground">Trip Name</Label>
-                    <Input value={editingTrip.name ?? ""} onChange={e => setEditingTrip(prev => ({ ...prev, name: e.target.value }))} spellCheck placeholder="e.g., Kenya Safari 2025" className="h-10 text-sm bg-background border-border text-foreground rounded-xl focus-visible:border-brand focus-visible:ring-0" />
+                    <Label htmlFor="workspace-field-16" className="text-xs font-medium text-muted-foreground">Trip Name</Label>
+                    <Input id="workspace-field-16" required aria-invalid={!!tripErrors.name} aria-describedby={tripErrors.name ? "trip-name-error" : undefined} value={editingTrip.name ?? ""} onChange={e => setEditingTrip(prev => ({ ...prev, name: e.target.value }))} spellCheck placeholder="e.g., Kenya Safari 2025" className="h-10 text-sm bg-background border-border text-foreground rounded-xl focus-visible:border-brand focus-visible:ring-0" />
+                    {tripErrors.name && <p id="trip-name-error" role="alert" className="text-sm text-destructive">{tripErrors.name}</p>}
                   </div>
                   <div className="grid grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">Destination</Label>
-                      <Input value={editingTrip.destination ?? ""} onChange={e => setEditingTrip(prev => ({ ...prev, destination: e.target.value }))} placeholder="e.g., Nairobi, Kenya" className="h-10 text-sm bg-background border-border text-foreground rounded-xl focus-visible:border-brand focus-visible:ring-0" />
+                      <Label htmlFor="workspace-field-17" className="text-xs font-medium text-muted-foreground">Destination</Label>
+                      <Input id="workspace-field-17" value={editingTrip.destination ?? ""} onChange={e => setEditingTrip(prev => ({ ...prev, destination: e.target.value }))} placeholder="e.g., Nairobi, Kenya" className="h-10 text-sm bg-background border-border text-foreground rounded-xl focus-visible:border-brand focus-visible:ring-0" />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-medium text-muted-foreground">Attendees</Label>
-                      <Input value={editingTrip.attendees ?? ""} onChange={e => setEditingTrip(prev => ({ ...prev, attendees: e.target.value }))} placeholder="e.g., 4 Travelers" className="h-10 text-sm bg-background border-border text-foreground rounded-xl focus-visible:border-brand focus-visible:ring-0" />
+                      <Label htmlFor="workspace-field-18" className="text-xs font-medium text-muted-foreground">Attendees</Label>
+                      <Input id="workspace-field-18" value={editingTrip.attendees ?? ""} onChange={e => setEditingTrip(prev => ({ ...prev, attendees: e.target.value }))} placeholder="e.g., 4 Travelers" className="h-10 text-sm bg-background border-border text-foreground rounded-xl focus-visible:border-brand focus-visible:ring-0" />
                     </div>
                   </div>
                   <div className="grid grid-cols-3 gap-4">
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-muted-foreground">Start Date</label>
+                      <label htmlFor="trip-start" className="text-xs font-medium text-muted-foreground">Start date</label>
                       <Popover>
-                        <PopoverTrigger className="w-full h-10 px-3 text-sm font-semibold bg-background border border-border text-foreground rounded-xl focus:outline-none focus:border-brand transition-colors flex items-center justify-between gap-2 text-left">
+                        <PopoverTrigger id="trip-start" aria-invalid={!!tripErrors.dates} aria-describedby={tripErrors.dates ? "trip-dates-error" : undefined} className="w-full h-10 px-3 text-sm font-semibold bg-background border border-border text-foreground rounded-xl focus:outline-none focus:border-brand transition-colors flex items-center justify-between gap-2 text-left">
                           <span className={editingTrip.start ? "" : "text-muted-foreground"}>
                             {editingTrip.start ? format(parseISO(editingTrip.start), "d MMM yyyy") : "Select date"}
                           </span>
@@ -3797,16 +3864,16 @@ export function WorkspacePage() {
                       </Popover>
                     </div>
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-muted-foreground">End Date</label>
+                      <label htmlFor="trip-end" className="text-xs font-medium text-muted-foreground">End date</label>
                       <Popover>
-                        <PopoverTrigger className="w-full h-10 px-3 text-sm font-semibold bg-background border border-border text-foreground rounded-xl focus:outline-none focus:border-brand transition-colors flex items-center justify-between gap-2 text-left">
+                        <PopoverTrigger id="trip-end" aria-invalid={!!tripErrors.dates} aria-describedby={tripErrors.dates ? "trip-dates-error" : undefined} className="w-full h-10 px-3 text-sm font-semibold bg-background border border-border text-foreground rounded-xl focus:outline-none focus:border-brand transition-colors flex items-center justify-between gap-2 text-left">
                           <span className={editingTrip.end ? "" : "text-muted-foreground"}>
                             {editingTrip.end ? format(parseISO(editingTrip.end), "d MMM yyyy") : "Select date"}
                           </span>
                           <CalendarDots className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                         </PopoverTrigger>
                         <PopoverContent align="start" className="p-0 w-auto">
-                          <Calendar mode="single" selected={editingTrip.end ? parseISO(editingTrip.end) : undefined} onSelect={d => d && setEditingTrip(prev => ({ ...prev, end: format(d, "yyyy-MM-dd") }))} />
+                          <Calendar disabled={editingTrip.start ? { before: parseISO(editingTrip.start) } : undefined} mode="single" selected={editingTrip.end ? parseISO(editingTrip.end) : undefined} onSelect={d => d && setEditingTrip(prev => ({ ...prev, end: format(d, "yyyy-MM-dd") }))} />
                         </PopoverContent>
                       </Popover>
                     </div>
@@ -3837,6 +3904,9 @@ export function WorkspacePage() {
                   </div>
                 </div>
               </div>
+
+              {tripErrors.dates && <p id="trip-dates-error" role="alert" className="text-sm text-destructive">{tripErrors.dates}</p>}
+              {editingTrip.start && editingTrip.end && trip.events.some(event => event.date < editingTrip.start! || event.date > editingTrip.end!) && <p role="status" className="rounded-lg bg-secondary p-3 text-sm text-foreground">Some events fall outside these dates. They will stay in your itinerary; review them before publishing.</p>}
 
               {/* ── Section: Organizer / Agent ── */}
               <div className="pt-5 border-t border-border">
@@ -3869,8 +3939,8 @@ export function WorkspacePage() {
                       { key: "phone" as const, label: "Phone", placeholder: "e.g., +1 555 0123" },
                     ] satisfies { key: keyof TripOrganizer; label: string; placeholder: string; span?: number }[]).map(f => (
                       <div key={f.key} className={`space-y-1 ${f.span === 2 ? "col-span-2" : ""}`}>
-                        <Label className="text-xs font-medium text-muted-foreground">{f.label}</Label>
-                        <Input
+                        <Label htmlFor={"workspace-field-19-" + f.key} className="text-xs font-medium text-muted-foreground">{f.label}</Label>
+                        <Input id={"workspace-field-19-" + f.key}
                           disabled={savingChanges || (!!editingTrip.organizer?.travelerId && (f.key === "name" || f.key === "email"))}
                           value={editingTrip.organizer?.[f.key] ?? ""}
                           onChange={e => setEditingTrip(prev => ({ ...prev, organizer: { ...(prev.organizer ?? { name: "" }), [f.key]: e.target.value } }))}
@@ -3983,30 +4053,17 @@ export function WorkspacePage() {
                 </DndContext>
               </div>
 
-              {/* ── Section: Status ── */}
-              <div className="pt-5 border-t border-border">
-                <div className="flex items-center gap-2 mb-4">
-                  <Tag className="h-3.5 w-3.5 text-brand" />
-                  <h4 className="text-xs font-medium text-muted-foreground">Status</h4>
-                </div>
-                <div className="flex gap-2">
-                  {(["Draft", "In Progress", "Published"] as const).map(s => (
-                    <button key={s} type="button" onClick={() => setEditingTrip(prev => ({ ...prev, status: s }))}
-                      className={`flex-1 h-11 rounded-xl text-xs font-medium transition-all ${
-                        editingTrip.status === s
-                          ? s === "Published" ? "bg-emerald-500 text-white shadow-lg shadow-emerald-500/20"
-                            : s === "In Progress" ? "bg-primary text-primary-foreground shadow-lg shadow-brand/20"
-                            : "bg-slate-800 dark:bg-white text-white dark:text-black shadow-lg"
-                          : "bg-secondary text-muted-foreground hover:bg-slate-200 dark:hover:bg-secondary"
-                      }`}>
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {trip.status !== "Published" && <div className="space-y-2">
+                <Label htmlFor="trip-planning-status">Planning status</Label>
+                <select id="trip-planning-status" value={editingTrip.status ?? "Draft"} onChange={event => setEditingTrip(current => ({ ...current, status: event.target.value as "Draft" | "In Progress" }))} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-sm">
+                  <option value="Draft">Draft</option><option value="In Progress">In progress</option>
+                </select>
+              </div>}
+              <p className="border-t border-border pt-5 text-sm text-muted-foreground">Saving updates your draft. Use Publish in the workspace when you are ready for travellers to see your changes.</p>
+
             </div>
             <DialogFooter className="px-8 py-5 border-t border-border flex items-center justify-between shrink-0">
-              <button type="button" className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors px-4 py-2" onClick={() => setEditTripOpen(false)}>Cancel</button>
+              <button type="button" className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors px-4 py-2" onClick={() => requestEditorClose("trip")}>Cancel</button>
               <Button disabled={savingChanges} type="submit" className="h-11 px-10 rounded-xl bg-brand hover:opacity-90 text-slate-900 dark:text-black font-medium text-xs shadow-lg shadow-brand/20">Save Changes</Button>
             </DialogFooter>
           </form>
@@ -4014,7 +4071,7 @@ export function WorkspacePage() {
       </Dialog>
 
       {/* ── Organizer mini-dialog ── */}
-      <Dialog open={editOrgOpen} onOpenChange={setEditOrgOpen}>
+      <Dialog open={editOrgOpen} onOpenChange={open => requestEditorClose("org", open)}>
         <DialogContent className={`${trip.organizationId ? "max-w-4xl" : "max-w-md"} max-h-[90dvh] overflow-y-auto bg-card rounded-xl border border-border shadow-2xl p-0`}>
           {/* min-w-0: the dialog is a grid, and a long name in the dropdown would otherwise push it past the screen */}
           <form onSubmit={handleSaveOrg} className="min-w-0">
@@ -4060,8 +4117,8 @@ export function WorkspacePage() {
                 { key: "phone" as const, label: "Phone", placeholder: "e.g., +1 555 0123" },
               ] satisfies { key: keyof TripOrganizer; label: string; placeholder: string }[]).map(f => (
                 <div key={f.key} className="space-y-1">
-                  <Label className="text-xs font-medium text-muted-foreground">{f.label}</Label>
-                  <Input
+                  <Label htmlFor={"workspace-field-20-" + f.key} className="text-xs font-medium text-muted-foreground">{f.label}</Label>
+                  <Input id={"workspace-field-20-" + f.key}
                     disabled={savingChanges || (!!editOrgData.travelerId && (f.key === "name" || f.key === "email"))}
                     value={editOrgData[f.key] ?? ""}
                     onChange={e => setEditOrgData(prev => ({ ...prev, [f.key]: e.target.value }))}
@@ -4073,7 +4130,7 @@ export function WorkspacePage() {
               </section>
             </div>
             <DialogFooter className="px-6 py-4 border-t border-border flex items-center justify-between">
-              <button type="button" className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors px-4 py-2" onClick={() => setEditOrgOpen(false)}>Cancel</button>
+              <button type="button" className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors px-4 py-2" onClick={() => requestEditorClose("org")}>Cancel</button>
               <Button disabled={savingChanges} type="submit" className="h-10 px-8 rounded-xl bg-primary hover:opacity-90 text-primary-foreground font-medium text-xs">Save</Button>
             </DialogFooter>
           </form>
@@ -4081,7 +4138,7 @@ export function WorkspacePage() {
       </Dialog>
 
       {/* ── Information mini-dialog ── */}
-      <Dialog open={editInfoOpen} onOpenChange={setEditInfoOpen}>
+      <Dialog open={editInfoOpen} onOpenChange={open => requestEditorClose("info", open)}>
         <DialogContent initialFocus={() => document.querySelector<HTMLElement>('[aria-label="Page title"]')} className="dialog-mobile-full border-0 bg-card p-0 gap-0 overflow-hidden sm:w-[calc(100vw-2rem)] sm:max-w-2xl sm:h-auto sm:max-h-[85vh] sm:rounded-xl sm:border sm:border-border shadow-2xl flex flex-col">
           <form onSubmit={handleSaveInfo} className="flex flex-col h-full sm:h-auto sm:max-h-[85vh]">
             <DialogHeader className="px-5 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-border shrink-0">
@@ -4148,7 +4205,7 @@ export function WorkspacePage() {
                           </label>
                           <button
                             type="button"
-                            aria-label={`Delete ${item.title || "page"}`}
+                            disabled={infoUploads > 0} aria-label={`Delete ${item.title || "page"}`}
                             onClick={() => setEditInfoData(prev => prev.filter((_, i) => i !== idx))}
                             className="shrink-0 h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-red-500 hover:bg-red-500/10 sm:opacity-0 sm:group-hover/sort:opacity-100 focus-visible:opacity-100 transition-all"
                           >
@@ -4300,7 +4357,7 @@ export function WorkspacePage() {
               </div>
             </div>
             <DialogFooter className="px-5 sm:px-6 py-4 border-t border-border flex items-center justify-between shrink-0">
-              <button type="button" className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors px-4 py-2" onClick={() => setEditInfoOpen(false)}>Cancel</button>
+              <button type="button" className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors px-4 py-2" onClick={() => requestEditorClose("info")}>Cancel</button>
               <Button disabled={savingChanges} type="submit" className="h-10 px-8 rounded-xl bg-primary hover:opacity-90 text-primary-foreground font-medium text-xs">Save</Button>
             </DialogFooter>
           </form>
@@ -4353,14 +4410,7 @@ export function WorkspacePage() {
 
       <DemoUpgradeDialog open={upgradeOpen} onOpenChange={setUpgradeOpen} />
 
-      {/* Hidden off-screen div for PDF export - renders the preview layout in light theme */}
-      <div
-        ref={pdfRef}
-        className="fixed left-[-9999px] top-0 w-[800px] bg-white"
-        style={brand.accentColor ? { "--brand-rgb": hexToRgb(brand.accentColor) } as React.CSSProperties : undefined}
-      >
-        <ItineraryPreviewContent trip={trip} forPrint />
-      </div>
+
     </div>
   );
 }

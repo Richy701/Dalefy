@@ -18,6 +18,7 @@ interface ConfirmDialogProps {
   title: string;
   description: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   /** May be async: the dialog shows a pending state and only closes once it resolves. */
   onConfirm: () => void | Promise<void>;
   destructive?: boolean;
@@ -26,7 +27,7 @@ interface ConfirmDialogProps {
   details?: ReactNode;
 }
 
-export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel = "Confirm", onConfirm, destructive, subject, details }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel = "Confirm", cancelLabel = "Cancel", onConfirm, destructive, subject, details }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -73,7 +74,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
         {error && <p role="alert" className="text-sm font-medium text-red-600 dark:text-red-400">{error}</p>}
         <DialogFooter className="flex gap-2 pt-1">
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)} className="rounded-xl h-9 px-4">
-            Cancel
+            {cancelLabel}
           </Button>
           <Button
             onClick={handleConfirm}
