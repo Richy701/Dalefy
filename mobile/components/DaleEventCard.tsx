@@ -8,6 +8,7 @@ import { PlaneIcon } from "@/components/ui/PlaneIcon";
 import { airlineLogo } from "@/shared/airlineLogos";
 import { tidyTitleSeparators, tidyLocation } from "@/shared/eventTitle";
 import { parseTripDate } from "@/shared/dates";
+import { routeCodes } from "@/shared/airportNames";
 import { useFlightLiveData } from "@/hooks/useFlightLiveData";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
@@ -63,11 +64,11 @@ function stayLine(ev: TravelEvent, fallbackEnd?: string): string {
   return nights > 0 ? `${range}, ${nights} night${nights === 1 ? "" : "s"}` : range;
 }
 
-/** Route codes from the airport fields, else from "LHR to DOH" in the location */
+/** Route codes from the airport fields, else read from the place names in the location or title */
 function route(ev: TravelEvent): { from: string; to: string } {
-  const parts = (ev.location ?? "").split(/\s+to\s+|→/i).map(s => s.trim());
-  const code = (s: string) => (/^[A-Z]{3}$/.test(s) ? s : "");
-  return { from: ev.depAirport || code(parts[0] ?? ""), to: ev.arrAirport || code(parts[1] ?? "") };
+  if (ev.depAirport && ev.arrAirport) return { from: ev.depAirport, to: ev.arrAirport };
+  const loc = routeCodes(ev.location), title = routeCodes(ev.title);
+  return { from: ev.depAirport || loc.from || title.from, to: ev.arrAirport || loc.to || title.to };
 }
 
 /**
