@@ -1517,6 +1517,36 @@ export function ImportItineraryDialog({ open, onOpenChange, initialFile, existin
     if (!parsed) return;
     setStep("importing");
     setImportProgress({ done: 0, total: includedEvents.length });
+    // The parser rewords on every run ("Arrival & Transfer" / "Arrival and Connection"), so a plain
+    // title match let near-copies through. Same day plus either a near-identical title or the same
+    // real start time and type counts as the same event.
+    const words = (s: string) => new Set(
+      s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/)
+        .filter(w => w.length > 2 && !["the", "and", "for", "with", "from"].includes(w)),
+    );
+    const similar = (a: string, b: string) => {
+      const wa = words(a), wb = words(b);
+      if (!wa.size || !wb.size) return a.trim().toLowerCase() === b.trim().toLowerCase();
+      let shared = 0;
+      for (const w of wa) if (wb.has(w)) shared++;
+      return shared / Math.min(wa.size, wb.size) >= 0.6;
+    };
+    // "7:45 PM" and "19:45" are the same start time
+    const realTime = (t?: string) => {
+      const m = (t || "").trim().match(/^(\d{1,2}):(\d{2})\s*([ap]m)?$/i);
+      if (!m) return "";
+      let h = Number(m[1]);
+      if (m[3]) { const pm = m[3].toLowerCase() === "pm"; if (pm && h < 12) h += 12; if (!pm && h === 12) h = 0; }
+      return `${String(h).padStart(2, "0")}:${m[2]}`;
+    };
+    // A like title alone is not enough: "Transfer to the Bush Camp" and the stay "The Bush Camp" share
+    // every word. The kind of event or the start time has to agree as well, unless one has no time.
+    const sameTime = (x?: string, y?: string) => !!realTime(x) && realTime(x) === realTime(y);
+    const sameEvent = (a: { date: string; title: string; time?: string; type?: string }, b: typeof a) =>
+      a.date === b.date && (
+        // An event with no time yet can't contradict one: then the like title is enough
+        (similar(a.title, b.title) && (a.type === b.type || sameTime(a.time, b.time) || !realTime(a.time) || !realTime(b.time)))
+        || (sameTime(a.time, b.time) && a.type === b.type));
     const DEFAULT_COVER = "https://images.unsplash.com/photo-1488646953014-85cb44e25828?q=80&w=1600&auto=format&fit=crop";
     let coverImage = DEFAULT_COVER;
     if (parsed.destination) {
@@ -1532,7 +1562,18 @@ export function ImportItineraryDialog({ open, onOpenChange, initialFile, existin
     const CACHE_KEY = STORAGE.EVENT_IMAGE_CACHE;
     let cache: Record<string, string | string[]> = {};
     try { cache = JSON.parse(localStorage.getItem(CACHE_KEY) || "{}"); } catch { /* ignore */ }
-    const used = new Set<string>([coverImage, ...(includedEvents as TravelEvent[]).map(e => e.image).filter((u): u is string => !!u)]);
+    // Replacing keeps each event's chosen photo: a document event that matches one already on the trip takes
+    // its photo and framing, so only genuinely new events get a searched one. Each old photo goes to one event.
+    const replacing = isReimport && importMode === "replace";
+    const oldEvents = replacing ? [...(trips.find(t => t.id === existingTripId)?.events ?? [])] : [];
+    const withKeptPhotos = (includedEvents as TravelEvent[]).map(ev => {
+      if (ev.image) return ev;
+      const i = oldEvents.findIndex(x => x.image && sameEvent(x, ev));
+      if (i < 0) return ev;
+      const [old] = oldEvents.splice(i, 1);
+      return { ...ev, image: old.image, ...(old.imagePosition ? { imagePosition: old.imagePosition } : {}) };
+    });
+    const used = new Set<string>([coverImage, ...withKeptPhotos.map(e => e.image).filter((u): u is string => !!u)]);
     const resolveEventImage = async (ev: TravelEvent): Promise<string | undefined> => {
       if (ev.image) return ev.image;
       const candidates = buildImageQueryCandidates({ title: ev.title, location: ev.location, type: ev.type });
@@ -1554,7 +1595,7 @@ export function ImportItineraryDialog({ open, onOpenChange, initialFile, existin
       if (url) used.add(url);
       return url;
     };
-    const events: TravelEvent[] = [...includedEvents] as TravelEvent[];
+    const events: TravelEvent[] = [...withKeptPhotos];
     const CONCURRENCY = 3;
     for (let i = 0; i < events.length; i += CONCURRENCY) {
       const slice = events.slice(i, i + CONCURRENCY);
@@ -1694,36 +1735,6 @@ export function ImportItineraryDialog({ open, onOpenChange, initialFile, existin
 
       if (importMode === "merge" && existing) {
         // Merge: add new events/travelers/info alongside existing ones
-        // The parser rewords on every run ("Arrival & Transfer" / "Arrival and Connection"), so a plain
-        // title match let near-copies through. Same day plus either a near-identical title or the same
-        // real start time and type counts as the same event.
-        const words = (s: string) => new Set(
-          s.toLowerCase().replace(/&/g, " and ").replace(/[^a-z0-9\s]/g, " ").split(/\s+/)
-            .filter(w => w.length > 2 && !["the", "and", "for", "with", "from"].includes(w)),
-        );
-        const similar = (a: string, b: string) => {
-          const wa = words(a), wb = words(b);
-          if (!wa.size || !wb.size) return a.trim().toLowerCase() === b.trim().toLowerCase();
-          let shared = 0;
-          for (const w of wa) if (wb.has(w)) shared++;
-          return shared / Math.min(wa.size, wb.size) >= 0.6;
-        };
-        // "7:45 PM" and "19:45" are the same start time
-        const realTime = (t?: string) => {
-          const m = (t || "").trim().match(/^(\d{1,2}):(\d{2})\s*([ap]m)?$/i);
-          if (!m) return "";
-          let h = Number(m[1]);
-          if (m[3]) { const pm = m[3].toLowerCase() === "pm"; if (pm && h < 12) h += 12; if (!pm && h === 12) h = 0; }
-          return `${String(h).padStart(2, "0")}:${m[2]}`;
-        };
-        // A like title alone is not enough: "Transfer to the Bush Camp" and the stay "The Bush Camp" share
-        // every word. The kind of event or the start time has to agree as well, unless one has no time.
-        const sameTime = (x?: string, y?: string) => !!realTime(x) && realTime(x) === realTime(y);
-        const sameEvent = (a: { date: string; title: string; time?: string; type?: string }, b: typeof a) =>
-          a.date === b.date && (
-            // An event with no time yet can't contradict one: then the like title is enough
-            (similar(a.title, b.title) && (a.type === b.type || sameTime(a.time, b.time) || !realTime(a.time) || !realTime(b.time)))
-            || (sameTime(a.time, b.time) && a.type === b.type));
         const newEvents = events.filter(e => !existing.events.some(x => sameEvent(x, e)));
         // A copy that knows more than the event already on the trip fills its gaps: a real time for "TBD",
         // an end time, a place. Nothing the organiser wrote is overwritten.
