@@ -1,5 +1,5 @@
 /**
- * Shared core for destination image search: SerpAPI → Unsplash → Pexels
+ * Shared core for destination image search: SerpAPI → Serper → Unsplash → Pexels
  * fallback chain. Imported by BOTH api/images.ts (Vercel) and vite.config.ts
  * (local dev) so response shapes can never drift.
  */
@@ -13,6 +13,7 @@ export interface ImageSearchParams {
 
 export interface ImageKeys {
   serpapi?: string;
+  serper?: string;
   unsplash?: string;
   pexels?: string;
 }
@@ -41,6 +42,7 @@ function isUsableOriginal(r: { original?: string; original_width?: number }): r 
   if (r.original_width !== undefined && r.original_width < MIN_WIDTH) return false;
   try { return !NON_IMAGE_HOSTS.has(new URL(u).hostname); } catch { return false; }
 }
+interface SerperResponse { images?: { imageUrl?: string; imageWidth?: number }[] }
 interface UnsplashResponse { results?: { urls?: { regular?: string } }[] }
 interface PexelsResponse { photos?: { src?: { landscape?: string; large?: string } }[] }
 
@@ -60,6 +62,26 @@ export async function searchImages(
       if (resp.ok) {
         const data = await resp.json() as SerpApiResponse;
         const urls = (data.images_results ?? []).filter(isUsableOriginal).slice(offset, offset + per).map(i => i.original);
+        if (urls.length) return { urls, source: "google" };
+      }
+    } catch { /* fall through to the next provider */ }
+    return null;
+  };
+
+  // Google Images through Serper, for when SerpAPI's monthly searches run out. Reported as "google" like SerpAPI.
+  const trySerper = async () => {
+    if (!keys.serper) return null;
+    try {
+      const resp = await fetchWithTimeout("https://google.serper.dev/images", {
+        method: "POST",
+        headers: { "X-API-KEY": keys.serper, "Content-Type": "application/json" },
+        body: JSON.stringify({ q, num: parseInt(perPage), page: parseInt(page) }),
+      });
+      if (resp.ok) {
+        const data = await resp.json() as SerperResponse;
+        const urls = (data.images ?? [])
+          .filter(i => isUsableOriginal({ original: i.imageUrl, original_width: i.imageWidth }))
+          .map(i => i.imageUrl as string);
         if (urls.length) return { urls, source: "google" };
       }
     } catch { /* fall through to the next provider */ }
@@ -95,10 +117,10 @@ export async function searchImages(
   };
 
   let result: { urls: string[]; source: string | null } | null = null;
-  if (source === "google") result = await tryGoogle();
+  if (source === "google") result = (await tryGoogle()) ?? (await trySerper());
   else if (source === "unsplash") result = await tryUnsplash();
   else if (source === "pexels") result = await tryPexels();
-  else result = (await tryGoogle()) ?? (await tryUnsplash()) ?? (await tryPexels());
+  else result = (await tryGoogle()) ?? (await trySerper()) ?? (await tryUnsplash()) ?? (await tryPexels());
 
   return result ?? { urls: [], source: null };
 }

@@ -259,7 +259,7 @@ function apiRoutesPlugin(env: Record<string, string>) {
             if (err) { send(400, { error: err }); return }
             send(200, await searchImages(
               { q, page, perPage, source },
-              { serpapi: env.SERPAPI_KEY, unsplash: env.UNSPLASH_ACCESS_KEY, pexels: env.PEXELS_API_KEY },
+              { serpapi: env.SERPAPI_KEY, serper: env.SERPER_API_KEY, unsplash: env.UNSPLASH_ACCESS_KEY, pexels: env.PEXELS_API_KEY },
             ))
           } else if (p === "/api/image-proxy") {
             const photo = url.searchParams.get("photo") ?? ""

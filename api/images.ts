@@ -14,6 +14,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     { q, page, perPage: per_page, source },
     {
       serpapi: process.env.SERPAPI_KEY,
+      serper: process.env.SERPER_API_KEY,
       unsplash: process.env.UNSPLASH_ACCESS_KEY,
       pexels: process.env.PEXELS_API_KEY,
     },
