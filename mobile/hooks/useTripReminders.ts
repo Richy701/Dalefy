@@ -279,6 +279,7 @@ async function scheduleReminders(trips: Trip[]) {
           const todayStr = deviceTodayStr();
           const isToday = ev.date === todayStr;
           if (!isToday) {
+            checkinDate.setDate(checkinDate.getDate() - 1);
             checkinDate.setHours(9, 0, 0, 0);
             if (checkinDate.getTime() > now) {
               const lines = [ev.time ? `${ev.title}, from ${ev.time}` : ev.title];
