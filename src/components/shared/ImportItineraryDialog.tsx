@@ -2168,8 +2168,8 @@ export function ImportItineraryDialog({ open, onOpenChange, initialFile, existin
 
         {/* ── STEP 3: REVIEW ── */}
         {step === "review" && parsed && (
-          <div className="flex flex-col min-h-0 flex-1">
-          <div className="space-y-5 overflow-y-auto flex-1 min-h-0 pr-1 -mr-1">
+          <div className="flex flex-col min-h-0 flex-auto">
+          <div className="space-y-5 overflow-y-auto flex-auto min-h-0 pr-1 -mr-1">
             {/* Add or replace, chosen with the real counts in view. Only shown once the trip has events. */}
             {hasExisting && (
               <div role="radiogroup" aria-label="How the document goes into this trip" className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
