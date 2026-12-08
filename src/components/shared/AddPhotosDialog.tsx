@@ -180,7 +180,7 @@ export function AddPhotosDialog({ open, onOpenChange, people, uid, onUploaded }:
             <input ref={fileInput} type="file" accept="image/*" multiple className="hidden" onChange={e => { load([...(e.target.files ?? [])]); e.target.value = ""; }} />
           </button>
         ) : (
-          <div className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-xl border border-border">
+          <div className="mt-2 min-h-0 flex-auto overflow-y-auto rounded-xl border border-border">
             <Table>
               <TableHeader>
                 <TableRow>

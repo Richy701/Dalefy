@@ -245,7 +245,7 @@ export function SendInviteModal({ open, onOpenChange, trip, travelers, onSent, p
           </DialogHeader>
         </div>
 
-        <div className="flex flex-col lg:flex-row divide-y lg:divide-y-0 lg:divide-x divide-border flex-1 min-h-0 overflow-y-auto lg:overflow-hidden *:lg:overflow-y-auto">
+        <div className="flex flex-col lg:flex-row divide-y lg:divide-y-0 lg:divide-x divide-border flex-auto min-h-0 overflow-y-auto lg:overflow-hidden *:lg:overflow-y-auto">
           {/* Compose */}
           <div className="lg:w-[46%] p-5 sm:p-6 space-y-5 min-w-0 shrink-0">
             <div>

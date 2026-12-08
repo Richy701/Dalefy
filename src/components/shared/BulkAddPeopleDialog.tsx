@@ -144,7 +144,7 @@ export function BulkAddPeopleDialog({ open, onOpenChange, existing, tripName, on
           <span>{rows.length} found{fileName ? ` in ${fileName}` : ''} · {selected.length} selected · {updates} missing {updates === 1 ? "email" : "emails"} to add</span>
           <div className="flex gap-3"><button type="button" disabled={busy} className="underline" onClick={() => setRows(prev => prev?.map(row => ({ ...row, include: true })) || null)}>Select all valid</button><button type="button" disabled={busy} className="underline" onClick={() => setRows(prev => prev?.map(row => ({ ...row, include: false })) || null)}>Clear selection</button></div>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border"><Table>
+        <div className="min-h-0 flex-auto overflow-auto rounded-xl border border-border"><Table>
           <TableHeader><TableRow><TableHead className="w-10" /><TableHead className={COLUMN_LABEL}>Name</TableHead><TableHead className={COLUMN_LABEL}>Email</TableHead><TableHead className={COLUMN_LABEL}>Status</TableHead></TableRow></TableHeader>
           <TableBody>{rows.map((row, i) => { const assessment = assessments[i]; return <TableRow key={row.key}>
             <TableCell><Checkbox aria-label={`Include ${row.name || row.email}`} checked={row.include && assessment.eligible} disabled={busy || !assessment.eligible} onCheckedChange={checked => setRows(prev => prev?.map(value => value.key === row.key ? { ...value, include: !!checked } : value) || null)} /></TableCell>

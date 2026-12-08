@@ -744,7 +744,7 @@ export function BookingRefsDialog({ events, travellers, saving, onClose, onSave,
 
           {view === "list" && (
             <>
-              <div className="flex-1 min-h-0 overflow-y-auto">
+              <div className="flex-auto min-h-0 overflow-y-auto">
                 {updated.size > 0 && dirty && (
                   <p role="status" className="border-b border-border bg-secondary px-5 py-2.5 text-xs font-medium text-foreground sm:px-6">
                     {plural(updated.size, "traveller")} updated, not saved yet. Check the rows marked Updated, then save.

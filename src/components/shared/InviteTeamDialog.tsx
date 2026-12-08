@@ -218,7 +218,7 @@ export function InviteTeamDialog({ open, onOpenChange }: InviteTeamDialogProps) 
         </DialogHeader>
 
         {/* Scrollable body */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <div className="flex-auto min-h-0 overflow-y-auto">
           {/* ── Invite form ── */}
           <section className="px-5 sm:px-6 pt-5 pb-5 space-y-3 border-b border-border">
             <Label htmlFor="invite-email" className={sectionLabel}>Email address</Label>
