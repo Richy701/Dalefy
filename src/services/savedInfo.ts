@@ -1,3 +1,4 @@
+import type { FormattedBody } from "../../mobile/shared/formattedText";
 import { collection, deleteDoc, doc, getDocs, query, setDoc, where } from "firebase/firestore";
 import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import { firebaseDb, firebaseStorage } from "./firebase";
@@ -11,6 +12,7 @@ export interface SavedInfoItem {
   organizationId: string;
   title: string;
   body: string;
+  bodyRich?: FormattedBody;
   documents: EventDocument[];
   /** On: every new trip gets it. Off: only offered under "Add from saved info". */
   automatic: boolean;
@@ -27,6 +29,7 @@ export async function fetchSavedInfo(orgId: string): Promise<SavedInfoItem[]> {
         organizationId: orgId,
         title: typeof data.title === "string" ? data.title : "",
         body: typeof data.body === "string" ? data.body : "",
+        ...(data.bodyRich ? { bodyRich: data.bodyRich as FormattedBody } : {}),
         documents: Array.isArray(data.documents) ? (data.documents as EventDocument[]) : [],
         automatic: data.automatic !== false,
         createdAt: typeof data.created_at === "string" ? data.created_at : "",
@@ -39,7 +42,7 @@ export async function fetchSavedInfo(orgId: string): Promise<SavedInfoItem[]> {
 export async function saveSavedInfo(
   orgId: string,
   uid: string,
-  item: { id?: string; title: string; body: string; documents: EventDocument[]; automatic: boolean; createdAt?: string },
+  item: { id?: string; title: string; body: string; bodyRich?: FormattedBody; documents: EventDocument[]; automatic: boolean; createdAt?: string },
 ): Promise<string> {
   const col = collection(firebaseDb(), COLLECTION);
   const ref = item.id ? doc(col, item.id) : doc(col);
@@ -48,6 +51,7 @@ export async function saveSavedInfo(
     organization_id: orgId,
     title: item.title,
     body: item.body,
+    ...(item.bodyRich ? { bodyRich: item.bodyRich } : {}),
     documents: item.documents,
     automatic: item.automatic,
     created_at: item.createdAt || now,
@@ -84,6 +88,7 @@ export function infoFromSaved(item: SavedInfoItem): TripInfo {
     savedInfoId: item.id,
     title: item.title,
     body: item.body,
+    ...(item.bodyRich ? { bodyRich: item.bodyRich } : {}),
     ...(item.documents.length ? { documents: item.documents } : {}),
   };
 }

@@ -16,6 +16,31 @@ function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+function formattedBody(value: unknown, body: unknown): Data {
+  const rich = record(value);
+  if (rich.text !== body || record(rich.doc).type !== "doc") return {};
+  let remaining = 10000;
+  const clean = (value: unknown, depth = 0): Data | null => {
+    if (depth > 20 || --remaining < 0) return null;
+    const node = record(value);
+    if (!["doc", "paragraph", "text", "heading", "hardBreak", "bulletList", "orderedList", "listItem", "blockquote"].includes(String(node.type))) return null;
+    const result: Data = { type: node.type };
+    if (node.type === "text" && typeof node.text === "string") result.text = node.text;
+    if (node.type === "heading") result.attrs = { level: 3 };
+    if (node.type === "orderedList") result.attrs = { start: Math.max(1, Math.min(10000, Number(record(node.attrs).start) || 1)) };
+    if (Array.isArray(node.content)) result.content = node.content.map(v => clean(v, depth + 1)).filter(Boolean);
+    if (Array.isArray(node.marks)) result.marks = node.marks.flatMap(value => {
+      const mark = record(value);
+      if (["bold", "italic", "underline", "strike"].includes(String(mark.type))) return [{ type: mark.type }];
+      const href = record(mark.attrs).href;
+      return mark.type === "link" && typeof href === "string" && /^(https?:\/\/|mailto:|tel:)/i.test(href.trim()) ? [{ type: "link", attrs: { href: href.trim() } }] : [];
+    });
+    return result;
+  };
+  const doc = clean(rich.doc);
+  return doc ? { bodyRich: { text: rich.text, doc } } : {};
+}
+
 function documents(value: unknown): Data[] {
   return list(value).map(v => ({
     ...strings(v, ["id", "name", "mimeType", "url", "uploadedAt"]),
@@ -87,6 +112,7 @@ export function publishedTripView(tripId: string, trip: Data, leader = false, me
   if (!Array.isArray(snap.events) || typeof snap.publishedAt !== "string") return null;
   const info = list(snap.info).filter(v => leader || record(v).leaderOnly !== true).map(v => ({
     ...strings(v, ["id", "title", "body", "deadline", "actionUrl", "actionLabel"]),
+    ...formattedBody(record(v).bodyRich, record(v).body),
     leaderOnly: record(v).leaderOnly === true,
     documents: documents(record(v).documents),
   }));

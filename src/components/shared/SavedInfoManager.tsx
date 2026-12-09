@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
+import { RichTextEditor } from "@/components/shared/RichTextEditor";
+import type { FormattedBody } from "../../../mobile/shared/formattedText";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useAuth } from "@/context/AuthContext";
 import { useOrg } from "@/context/OrgContext";
@@ -24,12 +25,13 @@ interface Draft {
   createdAt?: string;
   title: string;
   body: string;
+  bodyRich?: FormattedBody;
   documents: EventDocument[];
   automatic: boolean;
 }
 
-const sameContent = (a: { title: string; body: string; documents?: EventDocument[] }, b: Draft) =>
-  a.title === b.title && a.body === b.body
+const sameContent = (a: { title: string; body: string; bodyRich?: FormattedBody; documents?: EventDocument[] }, b: Draft) =>
+  a.title === b.title && a.body === b.body && JSON.stringify(a.bodyRich) === JSON.stringify(b.bodyRich)
   && (a.documents ?? []).map(d => d.url).join() === b.documents.map(d => d.url).join();
 
 export function SavedInfoManager() {
@@ -70,7 +72,7 @@ export function SavedInfoManager() {
     e.preventDefault();
     if (!draft || !draft.title.trim()) return;
     setSaving(true);
-    const clean = { ...draft, title: draft.title.trim(), body: draft.body.trim() };
+    const clean = { ...draft, title: draft.title.trim(), body: draft.body };
     try {
       const id = await saveSavedInfo(currentOrg.id, user.id, clean);
       await reload();
@@ -95,8 +97,8 @@ export function SavedInfoManager() {
       updateTrip(trip.id, {
         info: trip.info?.map(page => {
           if (page.savedInfoId !== next.id) return page;
-          const { documents: _old, ...rest } = page;
-          return { ...rest, title: next.title, body: next.body, ...(next.documents.length ? { documents: next.documents } : {}) };
+          const { documents: _old, bodyRich: _oldRich, ...rest } = page;
+          return { ...rest, title: next.title, body: next.body, ...(next.bodyRich ? { bodyRich: next.bodyRich } : {}), ...(next.documents.length ? { documents: next.documents } : {}) };
         }),
       });
     }
@@ -156,7 +158,7 @@ export function SavedInfoManager() {
               {canEdit && (
                 <div className="flex items-center gap-1 shrink-0">
                   <Button type="button" variant="ghost" size="icon-sm" aria-label={`Edit ${item.title}`}
-                    onClick={() => open({ id: item.id, createdAt: item.createdAt, title: item.title, body: item.body, documents: item.documents, automatic: item.automatic })}>
+                    onClick={() => open({ id: item.id, createdAt: item.createdAt, title: item.title, body: item.body, bodyRich: item.bodyRich, documents: item.documents, automatic: item.automatic })}>
                     <PencilSimple className="h-4 w-4" />
                   </Button>
                   <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${item.title}`} onClick={() => setRemoving(item)}>
@@ -189,7 +191,7 @@ export function SavedInfoManager() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="saved-info-body">What travellers should know</Label>
-                <Textarea id="saved-info-body" value={draft.body} onChange={e => setDraft({ ...draft, body: e.target.value })} rows={6} placeholder="Phone numbers, policy details, links…" />
+                <RichTextEditor id="saved-info-body" label="What travellers should know" value={draft.body} rich={draft.bodyRich} onChange={(body, bodyRich) => setDraft({ ...draft, body, bodyRich })} />
               </div>
               <div className="space-y-1.5">
                 {draft.documents.map(file => (

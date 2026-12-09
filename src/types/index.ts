@@ -1,3 +1,4 @@
+import type { FormattedBody } from "../../mobile/shared/formattedText";
 export type View = "dashboard" | "workspace";
 export type DisplayMode = "grid" | "list";
 export type Theme = "light" | "dim" | "dark";
@@ -123,6 +124,7 @@ export interface TripInfo {
   savedInfoId?: string;
   title: string;
   body: string;
+  bodyRich?: FormattedBody;
   leaderOnly?: boolean;
   source?: string;
   deadline?: string;

@@ -1,3 +1,4 @@
+import type { FormattedBody } from "./formattedText";
 export type View = "dashboard" | "workspace";
 export type DisplayMode = "grid" | "list";
 export type Theme = "light" | "dark";
@@ -114,6 +115,7 @@ export interface TripInfo {
   id: string;
   title: string;
   body: string;
+  bodyRich?: FormattedBody;
   leaderOnly?: boolean;
   source?: string;
   deadline?: string;

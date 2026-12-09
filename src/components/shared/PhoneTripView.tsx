@@ -1,3 +1,5 @@
+import { FormattedText } from "@/components/shared/FormattedText";
+import { currentDocument } from "../../../mobile/shared/formattedText";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AirplaneLanding, AirplaneTakeoff, CaretDown, CaretLeft, CaretRight, Check, FileText, Moon, Printer, Sun, Users } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
@@ -528,7 +530,7 @@ function InfoScreen({ trip, events, avatar, onOpen, onBack }: { trip: Trip; even
                   {item.deadline && <p className={`text-[13px] ${QUIET}`}>Due {fmtShort(item.deadline)}</p>}
                 </div>
               </div>
-              {rows.map((row, i) => (
+              {currentDocument(item.body, item.bodyRich) ? <FormattedText body={item.body} rich={item.bodyRich} className="px-4 py-3 text-sm text-foreground" /> : rows.map((row, i) => (
                 <div key={i} className={`py-2.5 text-[15px] leading-relaxed ${i ? `border-t ${LINE}` : ""}`}>
                   {row.label && <p className={`text-[13px] ${QUIET}`}>{row.label}</p>}
                   <p className="text-foreground"><Linkify text={row.text} /></p>

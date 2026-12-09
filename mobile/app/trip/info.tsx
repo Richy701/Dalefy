@@ -1,3 +1,5 @@
+import { FormattedBody } from "@/components/ui/FormattedBody";
+import { currentDocument } from "@/shared/formattedText";
 import {
   View, Text, ScrollView, Pressable,
   StyleSheet, Platform, Share, Linking,
@@ -70,7 +72,7 @@ function topicKind(title: string): TopicKind {
   // People and offices to ring: one row per number, a call away
   if (/contact|emergency|24\/7|24-hour|24 hour|helpline|hotline|assistance|\bteam\b/.test(t)) return "contacts";
   // A rooming note is about people, not a place to stay
-  if (/rooming/.test(t)) return "text";
+  if (/rooming|things to do/.test(t)) return "text";
   if (/hotel|accommodation|room|resort|stay|lodg|camp/.test(t)) return "stay";
   if (/outstanding|to do|todo|pending|action|checklist|remaining|to sort|tbc|tba/.test(t)) return "todo";
   return "text";
@@ -319,10 +321,11 @@ export default function InfoScreen() {
 
   const renderTopic = (item: TripInfo) => {
     const kind = topicKind(item.title || "");
-    const heading = TOPIC_HEADING[kind] ?? item.title ?? "Information";
+    const heading = item.title?.trim() || TOPIC_HEADING[kind] || "Information";
     const { Icon: TopicIcon, warn } = topicIcon(item.title || "", kind);
     const sc = statusConfig(getStatus(item), item.deadline, C);
-    const body = item.body ?? "";
+    const richDoc = currentDocument(item.body ?? "", item.bodyRich);
+    const body = richDoc ? "" : item.body ?? "";
     const facts = kind === "costs" && body ? extractFacts(body) : [];
     const totalIdx = facts.findIndex(f => /total/i.test(f.label));
     const receipt = totalIdx >= 0 ? [...facts.filter((_, i) => i !== totalIdx), facts[totalIdx]] : facts;
@@ -370,6 +373,8 @@ export default function InfoScreen() {
               {sc ? <Text style={[styles.metaText, { color: sc.tone.text }]}>{sc.label}</Text> : null}
             </View>
           </View>
+
+          {richDoc && <View style={styles.cardText}><FormattedBody doc={richDoc} color={C.textPrimary} linkColor={C.tealText} /></View>}
 
           {receipt.length > 0 && (
             <View style={styles.card}>

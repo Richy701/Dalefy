@@ -277,7 +277,7 @@ html[data-compact="true"] [data-compact-place] { border-radius: 0.75rem !importa
 html[data-compact="true"] [data-compact-place-body] { padding: 0.5rem !important; gap: 0.25rem !important; }
 
 /* Workspace: more of the itinerary on screen */
-html[data-compact="true"] [data-workspace-hero] { height: 13rem !important; min-height: 13rem !important; }
+html[data-compact="true"] [data-workspace-hero] { min-height: 13rem !important; }
 html[data-compact="true"] [data-compact-days] > :not(:last-child) { margin-bottom: 1rem !important; }
 html[data-compact="true"] [data-compact-day-head] { padding-bottom: 0.375rem !important; }
 html[data-compact="true"] [data-compact-row] { min-height: 2.75rem !important; padding-top: 0.375rem !important; padding-bottom: 0.375rem !important; }

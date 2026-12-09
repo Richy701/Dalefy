@@ -387,3 +387,14 @@ test('app gallery URLs merge and delete with the same account and trip ownership
   assert.equal(mergeTravelerMedia(merged, [], ['app-photo'], 'me', 'trip', 'test-bucket').length, 0);
   assert.throws(() => mergeTravelerMedia(merged, [], ['app-photo'], 'other', 'trip', 'test-bucket'), /own uploads/);
 });
+
+test('published information keeps formatting but strips unknown fields and unsafe links', () => {
+  const page = { id: 'formatted', title: 'Activities', body: 'Tennis', bodyRich: { text: 'Tennis', private: 'SECRET', doc: { type: 'doc', private: 'SECRET', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Tennis', marks: [{ type: 'bold', private: 'SECRET' }, { type: 'link', attrs: { href: 'javascript:alert(1)' } }] }] }] } } };
+  const source = { ...trip, published_snapshot: { ...trip.published_snapshot, info: [page, { ...page, id: 'leader', leaderOnly: true }] } };
+  const view = publishedTripView('t', source);
+  assert.equal(view.info.length, 1);
+  assert.deepEqual(view.info[0].bodyRich.doc.content[0].content[0].marks, [{ type: 'bold' }]);
+  assert.equal(JSON.stringify(view.info).includes('SECRET'), false);
+  page.body = 'Updated plain text';
+  assert.equal(publishedTripView('t', source).info[0].bodyRich, undefined);
+});

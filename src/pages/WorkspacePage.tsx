@@ -1,3 +1,5 @@
+import { RichTextEditor } from "@/components/shared/RichTextEditor";
+import { FormattedText } from "@/components/shared/FormattedText";
 import { useSavePerson } from "@/hooks/useSavePerson";
 import { combinePeople } from "@/lib/peopleDirectory";
 import { OrganizerPersonSelect } from "@/components/workspace/OrganizerPersonSelect";
@@ -99,7 +101,6 @@ import { SendInviteModal } from "@/components/workspace/SendInviteModal";
 import { MessageDialog } from "@/components/shared/MessageDialog";
 import { withoutTravelers } from "@/lib/removeTravelers";
 import { useBrand } from "@/context/BrandContext";
-import { Linkify } from "@/lib/linkify";
 import { destinationTz } from "@/lib/timezone";
 import { parseTripDate } from "@/lib/dates";
 import { tripFactLine, shortDay } from "@/lib/tripSummary";
@@ -1206,7 +1207,7 @@ export function WorkspacePage() {
     window.setTimeout(() => {
       const page = document.querySelector<HTMLElement>(`[data-info-page="${window.CSS.escape(id)}"]`);
       page?.scrollIntoView({ block: "start", behavior: "smooth" });
-      page?.querySelector<HTMLTextAreaElement>("textarea")?.focus({ preventScroll: true });
+      page?.querySelector<HTMLElement>('[role="textbox"]')?.focus({ preventScroll: true });
     }, 250);
   };
   const handleSaveInfo = async (e: React.FormEvent) => {
@@ -1677,13 +1678,13 @@ export function WorkspacePage() {
       {/* Content */}
       <div className="flex-1 flex overflow-hidden">
         {/* Day sidebar */}
-        <aside className="w-64 border-r border-border bg-card flex flex-col hidden lg:flex shadow-sm relative z-30">
+        <aside className="w-72 shrink-0 border-r border-border bg-card flex flex-col hidden lg:flex relative z-30">
           <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground">Days</span>
-            {!isViewer && <Button variant="outline" size="icon" aria-label="Add event" onClick={() => handleAddEvent()} className="h-7 w-7 rounded-md border-border text-foreground hover:bg-secondary"><Plus className="h-3.5 w-3.5" /></Button>}
+            <div><h2 className="text-sm font-semibold text-foreground">Itinerary</h2><p className="mt-0.5 text-xs text-muted-foreground">{groupedEvents.length} days · {trip.events.length} events</p></div>
+            {!isViewer && <Button variant="ghost" aria-label="Add event" onClick={() => handleAddEvent()} className="min-h-11 gap-1.5 rounded-lg px-2 text-xs text-muted-foreground"><Plus className="size-3.5" /> Add</Button>}
           </div>
           <ScrollArea className="flex-1">
-            <div className="p-3 space-y-1">
+            <nav aria-label="Itinerary days" className="p-3 space-y-1">
               {groupedEvents.map(([date, dayEvents], i) => {
                 const flights = dayEvents.filter(e => e.type === "flight");
                 const hotels = dayEvents.filter(e => e.type === "hotel");
@@ -1693,18 +1694,22 @@ export function WorkspacePage() {
                 return (
                   <button
                     key={date}
+                    type="button"
+                    title={highlight || "No events planned"}
+                    aria-label={`Day ${tripDayNumber(trip.start, date)}, ${parseTripDate(date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}, ${dayEvents.length} events${highlight ? `, ${highlight}` : ""}`}
                     onClick={() => {
+                      setActiveTab("itinerary");
                       setActiveDayIdx(i);
                       updateActivity(date);
-                      document.getElementById(`day-${date}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      requestAnimationFrame(() => document.getElementById(`day-${date}`)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "start" }));
                     }}
                     aria-current={isActive ? "true" : undefined}
-                    className={`w-full text-left px-2.5 py-2.5 rounded-xl group relative transition-colors ${isActive ? "bg-secondary" : "hover:bg-secondary/60"}`}
+                    className={`w-full text-left p-3 rounded-lg border group relative transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isActive ? "bg-secondary border-border" : "border-transparent hover:bg-secondary/60"}`}
                   >
-                    <div className="flex items-center gap-3 relative z-10">
+                    <div className="flex items-start gap-3 relative z-10">
                       <div className="relative shrink-0">
-                        <div className={`h-10 w-10 rounded-lg flex flex-col items-center justify-center transition-colors ${isActive ? "bg-primary text-primary-foreground" : "bg-secondary text-muted-foreground group-hover:bg-card"}`}>
-                          <span className="text-[9px] font-semibold uppercase leading-none tracking-wide">{parseTripDate(date).toLocaleDateString("en-GB", { month: "short" })}</span>
+                        <div className={`h-11 w-9 rounded-md flex flex-col items-center justify-center transition-colors ${isActive ? "bg-foreground text-background" : "text-muted-foreground"}`}>
+                          <span className="text-[10px] font-medium uppercase leading-none tracking-wide">{parseTripDate(date).toLocaleDateString("en-GB", { month: "short" })}</span>
                           <span className="text-[15px] font-bold leading-none mt-0.5 tabular-nums">{parseTripDate(date).getDate()}</span>
                         </div>
                         {dayPeers.length > 0 && (
@@ -1717,9 +1722,10 @@ export function WorkspacePage() {
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] text-muted-foreground">Day {tripDayNumber(trip.start, date) ?? "—"}, {parseTripDate(date).toLocaleDateString("en-GB", { weekday: "short" })}</span>
                           {date === todayIso && <span className="rounded-md bg-primary/10 px-1.5 text-[10px] font-semibold text-foreground">Today</span>}
-                          <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">{dayEvents.length}</span>
+                          {isActive && <CaretRight className="ml-auto h-3.5 w-3.5 text-foreground" />}
                         </div>
-                        <span className={`text-[13px] truncate leading-tight ${isActive ? "font-semibold text-foreground" : "font-medium text-foreground/85"}`}>{highlight || "Nothing planned"}</span>
+                        <span className={`text-[13px] line-clamp-2 leading-snug ${isActive ? "font-semibold text-foreground" : "font-medium text-foreground/85"}`}>{highlight || "Free day"}</span>
+                        <span className="mt-0.5 text-[11px] text-muted-foreground">{dayEvents.length ? `${dayEvents.length} ${dayEvents.length === 1 ? "event" : "events"}` : "No events planned"}</span>
                         {dayPeers.length > 0 && (
                           <div className="flex -space-x-1 mt-1">
                             {dayPeers.slice(0, 3).map(p => (
@@ -1732,36 +1738,44 @@ export function WorkspacePage() {
                   </button>
                 );
               })}
-            </div>
+            </nav>
           </ScrollArea>
         </aside>
 
         <div className="flex-1 flex flex-row overflow-hidden relative">
           <main ref={printRef} className={`flex-1 min-w-0 flex flex-col relative bg-background overflow-y-auto transition-all duration-500 ${showMobilePreview && previewWidth ? "" : showMap || showTasks || showCosts || showMobilePreview || showAssistant ? "lg:w-[60%]" : "w-full"}`}>
             {/* Trip banner */}
-            <section data-workspace-hero className={`relative w-full group overflow-hidden shrink-0 ${coverExpanded ? "min-h-[280px] sm:h-[340px] lg:h-[400px]" : "min-h-[200px] sm:h-[220px]"}`}>
-              <img src={trip.image} className="h-full w-full object-cover" style={{ objectPosition: objectPosition(trip.imagePosition) }} alt={trip.name} />
+            <section data-workspace-hero className={`relative flex w-full flex-col group overflow-hidden shrink-0 ${coverExpanded ? "min-h-[340px] lg:min-h-[400px]" : "min-h-[240px]"}`}>
+              <img src={trip.image} className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: objectPosition(trip.imagePosition) }} alt={trip.name} />
               {/* Multi-layer gradient for depth */}
               <div className="absolute inset-0 bg-linear-to-t from-black/90 via-black/40 to-black/5" />
               <div className="absolute inset-0 bg-linear-to-r from-black/30 to-transparent" />
 
               {/* Top row: status */}
-              <div className="absolute top-4 sm:top-6 left-4 sm:left-6 lg:left-8 right-4 sm:right-6 lg:right-8 z-20 flex items-center">
+              <div className="relative z-20 flex items-start justify-between gap-4 px-4 pt-4 sm:px-6 lg:px-10">
+                <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1">
                 <Badge className={`rounded-md px-2.5 py-1 text-xs font-medium border-none ${lifecycle === "Published" || lifecycle === "Active" ? "bg-primary text-primary-foreground" : "bg-white/20 text-white"}`}>
                   {lifecycle}
                 </Badge>
-                <button type="button" aria-expanded={coverExpanded} onClick={() => setCoverExpanded(value => !value)} className="ml-auto min-h-11 rounded-lg bg-black/40 px-3 text-xs font-medium text-white hover:bg-black/60 focus-visible:ring-2 focus-visible:ring-white">{coverExpanded ? "Compact view" : "Expand cover"}</button>
+                <span role="status" className="rounded-md bg-black/50 px-2 py-1 text-xs text-white/90">{isViewer ? "Read-only" : pendingChanges < 0 ? "Not yet published" : pendingChanges > 0 ? "Unpublished changes" : "Up to date"}</span>
+                </div>
+                <button type="button" aria-expanded={coverExpanded} onClick={() => setCoverExpanded(value => !value)} className="shrink-0 min-h-11 rounded-lg bg-black/40 px-3 text-xs font-medium text-white hover:bg-black/60 focus-visible:ring-2 focus-visible:ring-white">{coverExpanded ? "Compact view" : "Expand cover"}</button>
               </div>
 
               {/* Bottom: trip identity */}
-              <div className="absolute bottom-0 left-0 right-0 p-4 sm:p-6 z-20">
+              <div className="relative z-20 mt-auto px-4 pb-5 pt-4 sm:px-6 sm:pb-6 lg:px-10">
                 {trip.destination && (
-                  <p className="text-xs font-medium text-white/80 mb-1.5">{trip.destination}</p>
+                  <p className="mb-2 text-xs font-medium uppercase tracking-widest text-white/90">{trip.destination}</p>
                 )}
-                <h3 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight text-white mb-2">{trip.name}</h3>
-                <p className="text-base font-medium text-white/90">{tripFactLine(trip)}{trip.attendees ? ` · ${trip.attendees}` : ""}</p>
-                <p className="text-sm text-white/70 mt-0.5">{shortDay(trip.start)} → {shortDay(trip.end)}{trip.coordinators?.length ? `, coordinator: ${trip.coordinators.map(c => c.name).join(", ")}` : ""}</p>
-                <p role="status" className="text-xs text-white/90 mt-2">{isViewer ? "Read-only workspace" : pendingChanges < 0 ? "Draft · Not yet published to travellers" : pendingChanges > 0 ? "Saved draft · Unpublished changes" : "Published · Travellers have the latest version"}</p>
+                <h3 className="max-w-4xl text-2xl sm:text-3xl font-semibold tracking-tight leading-tight text-white">{trip.name}</h3>
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-white/90">
+                  <span className="inline-flex items-center gap-2"><CalendarDots className="h-4 w-4 shrink-0" />{shortDay(trip.start)} – {shortDay(trip.end)}</span>
+                  <span aria-hidden="true" className="text-white/50">·</span>
+                  <span>{tripFactLine(trip)}</span>
+                </div>
+                {(trip.attendees || trip.coordinators?.length) && (
+                  <p className="mt-2 text-xs leading-relaxed text-white/90">{[trip.attendees, trip.coordinators?.length ? `Coordinator: ${trip.coordinators.map(c => c.name).join(", ")}` : ""].filter(Boolean).join(" · ")}</p>
+                )}
               </div>
             </section>
 
@@ -1809,11 +1823,11 @@ export function WorkspacePage() {
             {/* Itinerary tab */}
             {activeTab === "itinerary" && (
               <>
-                <div className="px-3 sm:px-4 lg:px-10 pt-5 sm:pt-6 pb-24 w-full relative">
+                <div className="px-3 sm:px-4 lg:px-10 pt-5 sm:pt-6 pb-28 w-full relative">
 
                   {/* ── Organizer & Info strip (Travefy-inspired) ── */}
                   {(trip.organizer?.name || (trip.info && trip.info.length > 0) || (trip.documents && trip.documents.length > 0) || !isViewer) && (
-                    <div className="mb-8 space-y-3">
+                    <div className="mb-2 space-y-3 sm:ml-8">
                       {/* Organizer contact card */}
                       {trip.organizer?.name && (
                         <div className="group/org rounded-xl bg-card border border-border overflow-hidden hover:border-brand/30 transition-colors">
@@ -1863,24 +1877,29 @@ export function WorkspacePage() {
                       {/* Information & Documents card */}
                       {((trip.info && trip.info.length > 0) || (trip.documents && trip.documents.length > 0) || !isViewer) && (
                         <div
-                          className={`group/info rounded-xl bg-card border overflow-hidden transition-colors ${tripDocDragOver ? "border-brand bg-brand/5 dark:bg-brand/5" : "border-border hover:border-brand/30"}`}
+                          className={`group/info border-b overflow-hidden transition-colors ${tripDocDragOver ? "border-brand bg-brand/5" : "border-border"}`}
                           onDragEnter={(e) => { e.preventDefault(); e.stopPropagation(); setTripDocDragOver(true); }}
                           onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
                           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setTripDocDragOver(false); }}
                           onDrop={handleTripDocDrop}
                         >
-                          <div className="p-5">
-                            <div className="flex flex-wrap items-center gap-2.5 mb-3">
-                              <FileText className="h-5 w-5 text-muted-foreground" />
-                              <h3 className="text-base font-semibold tracking-tight text-foreground"><button type="button" disabled={!(trip.info?.length || trip.documents?.length)} aria-expanded={infoExpanded || !(trip.info?.length || trip.documents?.length)} aria-controls="workspace-trip-information" onClick={() => setInfoExpanded(value => !value)} className="flex min-h-11 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md">Trip information {!!(trip.info?.length || trip.documents?.length) && <CaretRight className={`h-4 w-4 transition-transform ${infoExpanded ? "rotate-90" : ""}`} />}</button></h3>
-                              <span className="text-xs font-medium text-muted-foreground bg-secondary px-2 py-0.5 rounded-md tabular-nums">{(trip.info?.length || 0) + (trip.documents?.length || 0)}</span>
-                              {!isViewer && <button onClick={handleOpenEditInfo} className="ml-auto min-h-11 px-3 rounded-lg bg-secondary border border-border flex items-center gap-1.5 text-muted-foreground hover:text-foreground hover:border-foreground/20 transition-colors">
-                                <Pencil className="h-3 w-3" />
-                                <span className="text-xs font-medium">{trip.info?.length ? "Edit pages" : "Add information page"}</span>
-                              </button>}
+                          <div className="py-1">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <h3 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
+                                <button type="button" disabled={!(trip.info?.length || trip.documents?.length)} aria-expanded={infoExpanded || !(trip.info?.length || trip.documents?.length)} aria-controls="workspace-trip-information" onClick={() => setInfoExpanded(value => !value)} className="flex min-h-11 w-full items-center gap-2.5 rounded-md text-left hover:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors disabled:hover:text-foreground">
+                                  <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
+                                  <span>Trip information</span>
+                                  <span className="text-xs font-medium text-muted-foreground tabular-nums">{(trip.info?.length || 0) + (trip.documents?.length || 0)}</span>
+                                  {!!(trip.info?.length || trip.documents?.length) && <CaretRight className={`h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none ${infoExpanded ? "rotate-90" : ""}`} />}
+                                </button>
+                              </h3>
+                              {!isViewer && <Button type="button" variant="ghost" onClick={handleOpenEditInfo} className="min-h-11 gap-2 rounded-lg px-2.5 text-xs text-muted-foreground">
+                                <Pencil className="size-3.5" />
+                                <span>{trip.info?.length ? "Edit pages" : "Add page"}</span>
+                              </Button>}
                             </div>
 
-                            <div id="workspace-trip-information" hidden={!infoExpanded && !!(trip.info?.length || trip.documents?.length)}>
+                            <div id="workspace-trip-information" className="pt-2 pb-4" hidden={!infoExpanded && !!(trip.info?.length || trip.documents?.length)}>
                             {!trip.info?.length && <p className="mb-3 text-sm text-muted-foreground">Add meeting points, travel advice or emergency contacts for your travellers.</p>}
 
                             {/* Info emptied here while travellers still see the published pages: offer them back for review */}
@@ -1930,9 +1949,11 @@ export function WorkspacePage() {
                                             </span>
                                           )}
                                         </p>
-                                        {item.body && (
-                                          <p className={`text-xs text-muted-foreground font-medium mt-1 leading-relaxed whitespace-pre-line ${isExpanded || !hasMore ? "" : "line-clamp-2"}`}><Linkify text={item.body} /></p>
+                                        {item.body && (isExpanded || !hasMore
+                                          ? <FormattedText body={item.body} rich={item.bodyRich} className="mt-2 text-sm text-muted-foreground" />
+                                          : <p className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{item.body.replace(/\s+/g, " ").trim()}</p>
                                         )}
+                                        {hasMore && <span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-foreground">{isExpanded ? "Show less" : "Read more"}<CaretRight className={`h-3 w-3 transition-transform motion-reduce:transition-none ${isExpanded ? "-rotate-90" : "rotate-90"}`} /></span>}
                                         {item.documents && item.documents.length > 0 && !isExpanded && (
                                           <p className="text-[10px] text-brand font-bold mt-1">{item.documents.length} attachment{item.documents.length > 1 ? "s" : ""}</p>
                                         )}
@@ -2030,9 +2051,12 @@ export function WorkspacePage() {
                     for (const e of trip.events) if (e.image) seen.set(e.image, (seen.get(e.image) ?? 0) + 1);
                     const needs = trip.events.filter(e => !e.image || (seen.get(e.image) ?? 0) > 1).length;
                     return needs > 0 && (
-                      <div className="mb-6 ml-0 sm:ml-8 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-secondary px-4 py-3">
-                        <p className="text-sm text-foreground">{needs} {needs === 1 ? "event has" : "events have"} a repeated or missing photo.</p>
-                        <Button type="button" size="sm" variant="outline" disabled={isViewer} onClick={() => setPhotosOpen(true)}>Review photos</Button>
+                      <div className="mb-5 sm:ml-8 flex flex-wrap items-center gap-x-3 gap-y-0">
+                        <div className="flex min-h-11 items-center gap-2.5 text-muted-foreground">
+                          <ImageSquare className="h-4 w-4 shrink-0" />
+                          <p className="text-xs">{needs} {needs === 1 ? "event has" : "events have"} missing or repeated photos</p>
+                        </div>
+                        <Button type="button" variant="ghost" className="min-h-11 gap-1.5 rounded-lg px-2 text-xs underline underline-offset-4 decoration-border hover:decoration-current" onClick={() => setPhotosOpen(true)}>Review photos <CaretRight className="size-3.5" /></Button>
                       </div>
                     );
                   })()}
@@ -2055,8 +2079,8 @@ export function WorkspacePage() {
                         <div key={date} id={`day-${date}`} className="scroll-mt-6">
                           <DaySection dayNumber={tripDayNumber(trip.start, date)} count={events.length} date={parseTripDate(date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }).toUpperCase()} onAddEvent={isViewer ? undefined : () => handleAddEvent("activity", date)}>
                             <SortableContext items={events.map(e => e.id)} strategy={verticalListSortingStrategy}>
-                              <div className="ml-0 sm:ml-8 rounded-xl border border-border bg-card shadow-sm divide-y divide-border [&>*:first-child>:last-child]:rounded-t-xl [&>*:last-child>:last-child]:rounded-b-xl [&>*:first-child_.group]:rounded-t-xl [&>*:last-child_.group]:rounded-b-xl">
-                                {events.length === 0 && <p className="px-4 py-5 text-sm text-muted-foreground">{viewAsId ? "No events for this traveller on this day." : isViewer ? "No events planned." : "No events planned. Leave this day free or add an event."}</p>}
+                              <div className={`ml-0 sm:ml-8 ${events.length ? "rounded-xl border border-border bg-card shadow-sm divide-y divide-border [&>*:first-child>:last-child]:rounded-t-xl [&>*:last-child>:last-child]:rounded-b-xl [&>*:first-child_.group]:rounded-t-xl [&>*:last-child_.group]:rounded-b-xl" : "border-b border-border"}`}>
+                                {events.length === 0 && <p className="pb-4 text-sm text-muted-foreground">{viewAsId ? "No events for this traveller." : "No events planned."}</p>}
                                 {events.map(event => (
                                   <SortableEventCard
                                     key={event.id}
@@ -2092,8 +2116,7 @@ export function WorkspacePage() {
                   </div>
                 </div>
                 {!isViewer && (
-                  <div className={showMap || showTasks || showCosts || showMobilePreview || showAssistant ? "hidden lg:block" : ""}>
-                    <div aria-hidden="true" className="h-28" />
+                  <div className={`sticky bottom-4 z-40 mx-auto -mt-20 mb-4 w-fit max-w-full shrink-0 ${showMap || showTasks || showCosts || showMobilePreview || showAssistant ? "hidden lg:block" : ""}`}>
                     <DockBar onAddEvent={handleAddEvent} />
                   </div>
                 )}
@@ -4035,15 +4058,10 @@ export function WorkspacePage() {
                             </button>
                           </div>
                           <div className="px-4 pb-4">
-                            <Textarea
+                            <RichTextEditor
                               value={item.body}
-                              onChange={e => {
-                                const updated = [...(editingTrip.info ?? [])];
-                                updated[idx] = { ...updated[idx], body: e.target.value };
-                                setEditingTrip(prev => ({ ...prev, info: updated }));
-                              }}
-                              placeholder="Write content that travelers will see... URLs become clickable links automatically."
-                              className="min-h-[100px] text-sm bg-secondary dark:bg-[#080808] border border-border text-foreground resize-none rounded-xl focus-visible:border-brand focus-visible:ring-0 px-3 py-2.5 leading-relaxed placeholder:text-slate-300 dark:placeholder:text-[#333]"
+                              rich={item.bodyRich}
+                              onChange={(body, bodyRich) => setEditingTrip(prev => ({ ...prev, info: prev.info?.map(page => page.id === item.id ? { ...page, body, bodyRich } : page) }))}
                             />
                           </div>
                         </div>
@@ -4213,17 +4231,10 @@ export function WorkspacePage() {
                           </button>
                         </div>
                         <div className="pl-8 pr-4 pb-3 space-y-3">
-                          <Textarea
+                          <RichTextEditor
                             value={item.body}
-                            onChange={e => {
-                              const updated = [...editInfoData];
-                              updated[idx] = { ...updated[idx], body: e.target.value };
-                              setEditInfoData(updated);
-                            }}
-                            placeholder="What travellers should know. Links and phone numbers become tappable."
-                            aria-label="Page text"
-                            rows={Math.max(3, (item.body.match(/\n/g) || []).length + 2)}
-                            className="min-h-[72px] text-sm leading-relaxed bg-transparent dark:bg-transparent border-0 shadow-none text-foreground/80 resize-y rounded-none focus-visible:ring-0 p-0"
+                            rich={item.bodyRich}
+                            onChange={(body, bodyRich) => setEditInfoData(prev => prev.map(page => page.id === item.id ? { ...page, body, bodyRich } : page))}
                           />
                           {/* Per-page attachments */}
                           {item.documents && item.documents.length > 0 && (

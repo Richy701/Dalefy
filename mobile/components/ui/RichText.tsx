@@ -6,6 +6,7 @@ import { tokenize, type Token } from "@/shared/richText";
 
 interface Props {
   text: string;
+  preserveWhitespace?: boolean;
   style?: StyleProp<TextStyle>;
   linkColor: string;
   numberOfLines?: number;
@@ -29,12 +30,12 @@ function copy(token: Token) {
  * Body text where phone numbers, emails and links can be tapped: a tap calls, emails or opens,
  * a long press copies. Everything else stays ordinary, selectable text.
  */
-export function RichText({ text, style, linkColor, numberOfLines, selectable = true, stripUrls }: Props) {
+export function RichText({ text, style, linkColor, numberOfLines, selectable = true, stripUrls, preserveWhitespace = false }: Props) {
   const cleaned = useMemo(() => {
     let t = text;
     for (const u of stripUrls ?? []) t = t.replace(u, "");
-    return t.replace(/[ \t]{2,}/g, " ").trim();
-  }, [text, stripUrls]);
+    return preserveWhitespace ? t : t.replace(/[ \t]{2,}/g, " ").trim();
+  }, [text, stripUrls, preserveWhitespace]);
   const tokens = useMemo(() => tokenize(cleaned), [cleaned]);
   if (!cleaned) return null;
 

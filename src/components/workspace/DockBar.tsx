@@ -15,7 +15,7 @@ function DockButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
 
 export function DockBar({ onAddEvent }: { onAddEvent: (type: TravelEvent["type"]) => void }) {
   return (
-    <div className="fixed bottom-4 sm:bottom-8 left-1/2 -translate-x-1/2 z-50 animate-in slide-in-from-bottom-10 duration-300 max-w-[calc(100vw-2rem)]">
+    <div className="relative animate-in slide-in-from-bottom-10 duration-300 max-w-[calc(100vw-2rem)]">
       <div className="bg-card border border-border p-1.5 sm:p-2 rounded-xl flex items-center gap-0.5 sm:gap-1 ring-1 ring-slate-900/5 dark:ring-white/5 shadow-xl overflow-x-auto">
         <DockButton icon={<AirplaneTilt className="h-4 w-4" />} label="Flight" onClick={() => onAddEvent("flight")} />
         <DockButton icon={<Bed className="h-4 w-4" />} label="Hotel" onClick={() => onAddEvent("hotel")} />

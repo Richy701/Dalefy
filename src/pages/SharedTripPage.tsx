@@ -1,3 +1,5 @@
+import { FormattedText } from "@/components/shared/FormattedText";
+import { currentDocument } from "../../mobile/shared/formattedText";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { DAY_MS, flightNotice, fmtLong, fmtShort, fmtSize, isPlaceholderTime } from "@/lib/itineraryFormat";
 import { PhoneTripView, type ThemeControl } from "@/components/shared/PhoneTripView";
@@ -464,7 +466,7 @@ export function SharedTripView({ trip, brand, preview = false, themeControl }: {
                         {item.deadline && <p className="text-xs text-muted-foreground">Due {fmtShort(item.deadline)}</p>}
                       </div>
                     </div>
-                    {rows.map((row, i) => (
+                    {currentDocument(item.body, item.bodyRich) ? <FormattedText body={item.body} rich={item.bodyRich} className="px-4 py-3 text-sm text-foreground" /> : rows.map((row, i) => (
                       <div key={i} className="border-t border-border px-4 py-3 sm:px-5 text-sm leading-relaxed">
                         {row.label && <p className="font-medium text-foreground">{row.label}</p>}
                         <p className={row.label ? "text-muted-foreground" : "text-foreground"}><Linkify text={row.text} /></p>
