@@ -1,10 +1,11 @@
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
 import { CheckCircle, Images } from "phosphor-react-native";
 import BottomSheet from "@expo/ui/community/bottom-sheet";
 import { GalleryAction, GalleryTripPicker, GalleryProgress } from "./GalleryNativeControls";
+import { photoPalette } from "./ui/PhotoBackdrop";
 import { useTheme } from "@/context/ThemeContext";
 import { usePreferences } from "@/context/PreferencesContext";
 import { useTrips } from "@/context/TripsContext";
@@ -15,7 +16,7 @@ import { fetchTripById } from "@/services/firebaseTrips";
 import * as Haptics from "@/services/haptics";
 import type { Trip, TripMedia } from "@/shared/types";
 
-const SHEET_SNAP_POINTS = ["60%", "92%"];
+const SHEET_SNAP_POINTS = ["50%", "92%"];
 
 function takenAt(exif: Record<string, unknown> | null | undefined): { takenAt?: string } {
   const raw = exif?.DateTimeOriginal ?? (exif?.["{Exif}"] as Record<string, unknown> | undefined)?.DateTimeOriginal ?? exif?.DateTime;
@@ -50,7 +51,7 @@ export function GalleryUploadSheet({ trips, initialTripId, onClose, onShared }: 
   onClose: () => void;
   onShared: (tripId: string, count: number) => void;
 }) {
-  const { C } = useTheme();
+  const { C: base, isDark } = useTheme();
   const { prefs } = usePreferences();
   const { updateTripLocal } = useTrips();
   const { width: windowWidth } = useWindowDimensions();
@@ -65,8 +66,11 @@ export function GalleryUploadSheet({ trips, initialTripId, onClose, onShared }: 
   const [picking, setPicking] = useState(false);
   const busyRef = useRef(false);
   const trip = trips.find(t => t.id === tripId);
+  // Leave the iOS presentation background unset so the sheet uses native glass.
+  const nativeSheet = Platform.OS === "ios";
+  const C = nativeSheet ? photoPalette(base, isDark, true) : base;
   const busy = phase === "uploading" || phase === "saving";
-  const title = phase === "done" ? `${shared.length === 1 ? "Photo" : "Photos"} shared` : phase === "failed" ? "Some photos weren’t shared" : busy ? "Sharing Photos" : photos.length ? "Selected Photos" : "Choose Photos";
+  const title = phase === "done" ? `${shared.length === 1 ? "Photo" : "Photos"} shared` : phase === "failed" ? "Some photos weren’t shared" : busy ? "Sharing Photos" : photos.length ? "Selected Photos" : "Choose photos";
   const label = (count: number) => `${count} photo${count === 1 ? "" : "s"}`;
   const dismiss = () => sheetRef.current?.close();
   const close = () => {
@@ -134,35 +138,40 @@ export function GalleryUploadSheet({ trips, initialTripId, onClose, onShared }: 
   const editable = !busy && phase !== "done";
   const tripLocked = shared.length > 0 || photos.some(photo => photo.url.startsWith("https://"));
   return (
-    <BottomSheet ref={sheetRef} snapPoints={SHEET_SNAP_POINTS} enableDynamicSizing={false} enablePanDownToClose={!busy && !picking && (!photos.length || phase === "done")} onClose={onClose} backgroundStyle={{ backgroundColor: C.bg }}>
-      <View style={{ flex: 1, backgroundColor: C.bg, paddingTop: S.sm }}>
+    <BottomSheet ref={sheetRef} snapPoints={SHEET_SNAP_POINTS} enableDynamicSizing={false} enablePanDownToClose={!busy && !picking && (!photos.length || phase === "done")} onClose={onClose} backgroundStyle={nativeSheet ? undefined : { backgroundColor: C.bg }}>
+      <View style={{ flex: 1, paddingTop: S.sm, backgroundColor: "transparent" }}>
         <View style={styles.top}>
-          <Text accessibilityRole="header" style={{ color: C.textPrimary, fontSize: T.lg, fontWeight: T.semibold }}>{busy ? "Sharing Photos" : phase === "done" ? "Photos shared" : "Share Photos"}</Text>
-          <View style={{ width: 84 }}><GalleryAction label={phase === "done" ? "Done" : "Cancel"} onPress={close} disabled={busy || picking} /></View>
+          <Text accessibilityRole="header" style={{ color: C.textPrimary, flex: 1, fontSize: T.xl, fontWeight: T.bold }}>{busy ? "Sharing photos" : phase === "done" ? title : "Share photos"}</Text>
+          <Pressable accessibilityRole="button" onPress={close} disabled={busy || picking}
+            style={({ pressed }) => ({ minHeight: 44, justifyContent: "center", opacity: busy || picking || pressed ? 0.5 : 1 })}>
+            <Text style={{ fontSize: T.md, fontWeight: T.medium, color: C.tealText }}>{phase === "done" ? "Done" : "Cancel"}</Text>
+          </Pressable>
         </View>
         <ScrollView contentContainerStyle={{ padding: S.md, paddingTop: S.xs, gap: S.lg }}>
-          <View accessibilityLiveRegion="polite">
+          {(phase === "failed" || phase === "done") && <View accessibilityLiveRegion="polite">
             {phase === "done" && <CheckCircle size={38} color={C.tealText} weight="duotone" style={{ marginBottom: S.sm }} />}
             {phase === "failed" && <Text style={{ fontSize: T.xl, fontWeight: T.semibold, color: C.textPrimary }}>{title}</Text>}
             <Text style={{ marginTop: S.xs, fontSize: T.base, lineHeight: 23, color: C.textSecondary }}>
               {phase === "done" ? `${label(shared.length)} added to ${trip?.name}. Everyone on the trip can see ${shared.length === 1 ? "it" : "them"} now.`
-                : phase === "failed" ? `${shared.length ? `${label(shared.length)} already shared. ` : ""}${label(photos.length)} still to share. Your selection is here, ready to retry.`
-                : busy ? `Your photos are on their way to ${trip?.name}. Keep this screen open until they’re saved.` : photos.length ? "Review your photos below, then tap Share when you’re ready." : "Choose photos, review them, then share with your group."}
+                : `${shared.length ? `${label(shared.length)} already shared. ` : ""}${label(photos.length)} still to share. Your selection is ready to retry.`}
             </Text>
-          </View>
-          <View style={{ backgroundColor: C.card, borderRadius: R.md, padding: S.sm }}>
+          </View>}
+          <View style={{ marginTop: S.sm, gap: S.xs }}>
+            <Text style={{ color: C.textPrimary, fontSize: T.base, fontWeight: T.semibold }}>Trip album</Text>
             <View style={{ flexDirection: "row", alignItems: "center", gap: S.sm }}>
-              {trip?.image && <Image source={{ uri: trip.image }} contentFit="cover" style={{ width: 56, height: 56, borderRadius: R.sm }} />}
+              {trip?.image && <Image source={{ uri: trip.image }} contentFit="cover" style={{ width: 78, height: 60, borderRadius: R.md }} />}
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ color: C.textSecondary, fontSize: T.xs }}>SHARING TO</Text>
                 <GalleryTripPicker value={tripId} options={trips} onChange={setTripId} disabled={!editable || tripLocked} />
               </View>
             </View>
           </View>
+          {!displayPhotos.length && phase === "review" && (
+            <Text style={{ color: C.textSecondary, fontSize: T.base, lineHeight: 22 }}>Choose up to 20 photos. You can review them before sharing with everyone on this trip.</Text>
+          )}
           {displayPhotos.length > 0 && <View>
             <View style={[styles.row, { marginBottom: S.sm }]}>
               <Text style={{ flex: 1, color: C.textPrimary, fontSize: T.base, fontWeight: T.semibold }}>{label(displayPhotos.length)}{phase === "done" ? " shared" : " selected"}</Text>
-              {editable && photos.length < 20 && <View style={{ width: 100 }}><GalleryAction label="Add Photos" onPress={choosePhotos} disabled={picking} /></View>}
+              {editable && photos.length < 20 && <View style={{ width: 100 }}><GalleryAction label="Add photos" onPress={choosePhotos} disabled={picking} /></View>}
             </View>
             <View style={styles.grid} onLayout={event => setGridWidth(event.nativeEvent.layout.width)}>
               {displayPhotos.map((photo, index) => <PhotoPreview key={photo.id} photo={photo} index={index} width={tileWidth} single={displayPhotos.length === 1}
@@ -171,7 +180,7 @@ export function GalleryUploadSheet({ trips, initialTripId, onClose, onShared }: 
             </View>
           </View>}
         </ScrollView>
-        <View style={{ paddingHorizontal: S.md, paddingTop: S.sm, paddingBottom: S.md, backgroundColor: C.bg, gap: S.sm }}>
+        <View style={{ paddingHorizontal: S.md, paddingTop: S.sm, paddingBottom: S.md, gap: S.sm }}>
           {busy ? <View accessibilityLiveRegion="polite" style={{ gap: S.sm }}>
             <View style={styles.row}><Text style={{ color: C.textPrimary, fontSize: T.base, fontWeight: T.semibold }}>{phase === "saving" ? "Adding photos to the album…" : `${uploadFraction === 0 ? "Preparing" : "Uploading"} photo ${Math.min(done + 1, photos.length)} of ${photos.length}`}</Text><View>{phase === "saving" ? null : <Text style={{ color: C.tealText, fontSize: T.base, fontWeight: T.semibold, fontVariant: ["tabular-nums"] }}>{Math.round(uploadFraction * 100)}%</Text>}</View></View>
             <GalleryProgress value={uploadFraction} saving={phase === "saving"} />
@@ -179,8 +188,8 @@ export function GalleryUploadSheet({ trips, initialTripId, onClose, onShared }: 
           </View> : <>
             <GalleryAction primary disabled={phase !== "done" && (!trip || picking)}
               onPress={phase === "done" ? dismiss : photos.length ? share : choosePhotos}
-              label={phase === "done" ? "Done" : picking ? "Opening Photos…" : !photos.length ? "Choose Photos" : phase === "failed" ? `Retry ${label(photos.length)}` : `Share ${label(photos.length)}`} />
-            {phase !== "done" && <Text style={{ textAlign: "center", color: C.textSecondary, fontSize: T.xs }}>{photos.length ? "Shared with everyone on this trip." : "You’ll review your photos before sharing."}</Text>}
+              label={phase === "done" ? "Done" : picking ? "Opening Photos…" : !photos.length ? "Choose photos" : phase === "failed" ? `Retry ${label(photos.length)}` : `Share ${label(photos.length)}`} />
+            {phase !== "done" && photos.length > 0 && <Text style={{ textAlign: "center", color: C.textSecondary, fontSize: T.sm }}>Everyone on this trip will see these photos.</Text>}
           </>}
         </View>
       </View>

@@ -1,4 +1,4 @@
-import { Pressable } from "react-native";
+import { Platform, Pressable } from "react-native";
 import { Stack, useRouter } from "expo-router";
 import { X } from "phosphor-react-native";
 import { NotificationList } from "@/components/NotificationSheet";
@@ -14,7 +14,7 @@ export default function NotificationsScreen() {
         options={{
           title: "Notifications",
           // Glass sheet like Join: the bar and list sit straight on the system material
-          headerTransparent: true,
+          headerTransparent: Platform.OS === "ios",
           headerTitleStyle: { color: C.textPrimary },
           headerShadowVisible: false,
           scrollEdgeEffects: { top: "soft", bottom: "hidden", left: "hidden", right: "hidden" },

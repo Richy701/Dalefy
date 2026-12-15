@@ -58,6 +58,7 @@ export interface JourneyStage {
 const journeyCache = new WeakMap<TravelEvent[], { key: string; stages: JourneyStage[]; events: TravelEvent[] }>();
 
 function resolveJourney(trip: Trip) {
+  if (!trip.events?.length) return { stages: [] as JourneyStage[], events: trip.events ?? [] };
   const destZone = getDestinationTz(trip.destination);
   const key = `${destZone}|${trip.start}`;
   const cached = journeyCache.get(trip.events);

@@ -1,34 +1,28 @@
 import {
   View, Text, ScrollView, Pressable,
   StyleSheet, TextInput, KeyboardAvoidingView, Platform,
-  Dimensions, Keyboard, Linking,
+  ActivityIndicator, AppState, Keyboard, Linking, useWindowDimensions,
 } from "react-native";
 import type { TextInputInstance } from "react-native";
-import Animated, {
-  useSharedValue, useAnimatedStyle, withSpring, withTiming,
-  Easing, FadeIn, FadeInDown, FadeOut,
-} from "react-native-reanimated";
+import { handOffTrip } from "@/services/joinHandoff";
+import { parseTripInvite, type TripInvite } from "@/shared/tripInvite";
+import { useListedTrips } from "@/services/listedTrips";
+import { daysUntil, shortDay } from "@/shared/tripSummary";
 import { CachedImage } from "@/components/CachedImage";
 import { ScalePress } from "@/components/ScalePress";
-import { TripPreviewCard } from "@/components/TripPreviewCard";
 import { PinCell, PIN_LEN, PIN_W } from "@/components/ui/PinCell";
-import { Avatar } from "@/components/ui/Avatar";
 import { LinearGradient } from "expo-linear-gradient";
-import { MaskedView } from "@/components/native/MaskedView";
 import * as Haptics from "@/services/haptics";
 import { useRouter, Stack } from "expo-router";
-import { parseTripDate } from "@/shared/dates";
-import { destinationFlag } from "@/shared/tripSummary";
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { X,
-  CaretRight, Scan, Check, ClipboardText,
+  CaretRight, CaretLeft, Scan, ClipboardText, SuitcaseSimple,
 } from "phosphor-react-native";
 import * as Clipboard from "expo-clipboard";
-import { SegmentedControl } from "@/components/native/SegmentedControl";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTrips } from "@/context/TripsContext";
 import { useTheme } from "@/context/ThemeContext";
-import { type ThemeColors, T, R, S, F, SHEET_BAR_H } from "@/constants/theme";
+import { type ThemeColors, T, R, S, SHEET_BAR_H } from "@/constants/theme";
 import type { Trip } from "@/shared/types";
 import { fetchTripByShortCode, fetchTripById } from "@/services/firebaseTrips";
 
@@ -39,86 +33,9 @@ try {
   CameraView = cam.CameraView;
 } catch { /* native module not in this build */ }
 
-function TripFoundReveal({ trip, C, onContinue }: { trip: Trip; C: ThemeColors; onContinue: () => void }) {
-  // One quiet fade for the whole card: no zoom, no bounce, nothing arriving in stages
-  const opacity = useSharedValue(0);
-  useEffect(() => {
-    opacity.value = withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- opacity is a useSharedValue and this fade runs once on mount
-  }, []);
-  const fadeStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
-
-  const nights = Math.max(0, Math.ceil((parseTripDate(trip.end).getTime() - parseTripDate(trip.start).getTime()) / 86400000));
-  const startDate = parseTripDate(trip.start).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  const endDate = parseTripDate(trip.end).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-
-  const flag = destinationFlag(trip.destination);
-  return (
-    <Animated.View style={[{ flex: 1, justifyContent: "center", paddingHorizontal: S.md, paddingVertical: S.lg }, fadeStyle]}>
-      <View style={{ width: "100%", borderRadius: R.xl, overflow: "hidden", backgroundColor: C.card }}>
-        {/* Photo dissolves into the card, same treatment as the Home hero */}
-        <View style={{ height: 220, backgroundColor: C.elevated }}>
-          <View style={StyleSheet.absoluteFill}>
-            <MaskedView
-              style={StyleSheet.absoluteFill}
-              maskElement={<LinearGradient colors={["#000", "#000", "transparent"]} locations={[0, 0.55, 1]} style={{ flex: 1 }} />}
-            >
-              <CachedImage uri={trip.image} style={StyleSheet.absoluteFill} accessible={false} />
-            </MaskedView>
-          </View>
-        </View>
-
-        <View style={{ paddingHorizontal: S.md, paddingBottom: S.md, marginTop: -S.lg, gap: S.sm }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: S.xs }}>
-            <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: C.teal, alignItems: "center", justifyContent: "center" }}>
-              <Check size={13} color={C.onAccent} weight="bold" />
-            </View>
-            <Text style={{ fontSize: T.sm, fontWeight: T.semibold, color: C.tealText }}>You're in</Text>
-          </View>
-
-          <View style={{ gap: 3 }}>
-            <Text style={{ fontSize: T["2xl"], fontWeight: T.bold, color: C.textPrimary, letterSpacing: -0.3 }} numberOfLines={2}>{trip.name}</Text>
-            {trip.destination ? (
-              <Text style={{ fontSize: T.base, color: C.textSecondary }} numberOfLines={1}>{flag ? `${flag}  ` : ""}{trip.destination}</Text>
-            ) : null}
-            <Text style={{ fontSize: T.sm, color: C.textTertiary }} numberOfLines={1}>
-              {startDate} – {endDate}, {nights} night{nights !== 1 ? "s" : ""}
-            </Text>
-          </View>
-
-          {trip.organizer?.name ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: S.xs, paddingTop: S.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border }}>
-              <Avatar size={24} uri={trip.organizer.avatar} initials={trip.organizer.name.trim().charAt(0).toUpperCase()} />
-              <Text style={{ fontSize: T.sm, color: C.textSecondary }} numberOfLines={1}>Hosted by {trip.organizer.name}</Text>
-            </View>
-          ) : null}
-        </View>
-      </View>
-
-      <View style={{ marginTop: S.md }}>
-        <ScalePress
-          onPress={onContinue}
-          accessibilityRole="button"
-          style={{
-            height: 50, borderRadius: R.lg,
-            backgroundColor: C.teal,
-            flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
-          }}
-        >
-          <Text style={{ fontSize: T.md, fontWeight: T.semibold, color: C.onAccent }}>See itinerary</Text>
-          <CaretRight size={14} color={C.onAccent} weight="bold" />
-        </ScalePress>
-      </View>
-    </Animated.View>
-  );
-}
-
-const EMPTY_PIN = ["", "", "", "", "", ""];
-const INVITE_LINK = /shared\/([A-Za-z0-9_-]+)/;
-
 // ── QR Scanner Pane ──────────────────────────────────────────────────────────
 function QRScanPane({ C, styles, onScanned }: {
-  C: ThemeColors; styles: ReturnType<typeof makeGreetingStyles>; onScanned: (data: string) => void;
+  C: ThemeColors; styles: ReturnType<typeof makeStyles>; onScanned: (data: string) => void;
 }) {
   const [permission, setPermission] = useState<{ granted: boolean; canAskAgain: boolean } | null>(null);
   const scannedRef = useRef(false);
@@ -126,11 +43,15 @@ function QRScanPane({ C, styles, onScanned }: {
   // Read the current state first so a granted camera opens straight away
   useEffect(() => {
     if (!CameraView) return;
-    try {
-      require("expo-camera").Camera.getCameraPermissionsAsync()
-        .then((r: import("expo-camera").PermissionResponse) => setPermission({ granted: r.granted, canAskAgain: r.canAskAgain }))
-        .catch(() => setPermission({ granted: false, canAskAgain: true }));
-    } catch {}
+    const check = async () => {
+      try {
+        const r = await require("expo-camera").Camera.getCameraPermissionsAsync();
+        setPermission({ granted: r.granted, canAskAgain: r.canAskAgain });
+      } catch { setPermission({ granted: false, canAskAgain: true }); }
+    };
+    void check();
+    const listener = AppState.addEventListener("change", state => { if (state === "active") void check(); });
+    return () => listener.remove();
   }, []);
 
   const requestPermission = useCallback(async () => {
@@ -155,7 +76,7 @@ function QRScanPane({ C, styles, onScanned }: {
   const blocked = !!permission && !permission.granted && !permission.canAskAgain;
 
   return (
-    <View style={styles.modeContent}>
+    <View style={{ gap: S.sm }}>
       {/* The viewfinder is always there, so granting access doesn't move anything */}
       <View style={[styles.qrFrame, !granted && { backgroundColor: C.elevated, alignItems: "center", justifyContent: "center" }]}>
         {granted && CameraView ? (
@@ -169,7 +90,7 @@ function QRScanPane({ C, styles, onScanned }: {
           <>
             <Scan size={36} color={C.textTertiary} weight="light" />
             <Text style={styles.qrNote}>
-              {!CameraView ? "QR scanning isn't available in this version" : blocked ? "Camera is off for Dalefy" : "The camera opens here"}
+              {!CameraView ? "QR scanning isn't available in this version" : blocked ? "Camera is off for Dalefy" : "Allow camera access to scan your invite"}
             </Text>
           </>
         )}
@@ -178,7 +99,7 @@ function QRScanPane({ C, styles, onScanned }: {
         <View style={[styles.qrCorner, { bottom: 12, left: 12, transform: [{ rotate: "-90deg" }] }]} />
         <View style={[styles.qrCorner, { bottom: 12, right: 12, transform: [{ rotate: "180deg" }] }]} />
       </View>
-      <Text style={styles.qrHint}>Point at the QR code from your organiser</Text>
+      <Text style={styles.qrHint}>Scan the QR code from your organiser</Text>
       {!!CameraView && permission && !granted && (
         <ScalePress onPress={requestPermission} accessibilityRole="button" style={[styles.codeSubmit, { backgroundColor: C.tealDim, marginTop: S.md }]}>
           <Text style={[styles.codeSubmitText, { color: C.tealText }]}>{blocked ? "Open Settings" : "Allow camera"}</Text>
@@ -188,520 +109,231 @@ function QRScanPane({ C, styles, onScanned }: {
   );
 }
 
-// ── Greeting Hero ─────────────────────────────────────────────────────────────
+type Mode = "entry" | "qr" | "saved";
 
 export default function JoinScreen() {
-  const { C, isDark } = useTheme();
-  const { trips: joinedTrips } = useTrips();
+  const { C } = useTheme();
+  const { trips } = useTrips();
+  const listed = useListedTrips();
+  const invites = listed.filter(row => !trips.some(t => t.id === row.trip.id) && daysUntil(row.trip.end) >= 0);
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [digits, setDigits] = useState<string[]>(EMPTY_PIN);
-  const [entryMode, setEntryMode] = useState<"pin" | "qr">("pin");
-  const [resolving, setResolving] = useState(false);
-  const [codeError, setCodeError] = useState<string | null>(null);
-  const [foundTrip, setFoundTrip] = useState<Trip | null>(null);
-  const [previewTrip, setPreviewTrip] = useState<Trip | null>(null);
-  const [pinLit, setPinLit] = useState(false);
-  const pinRefs = useRef<Array<TextInputInstance | null>>([]);
-  const shakeX = useSharedValue(0);
-  const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shakeX.value }] }));
-
-  const triggerShake = useCallback(() => {
-    shakeX.value = withSpring(0, { damping: 8, stiffness: 600 }, () => {});
-    shakeX.value = withTiming(-6, { duration: 50 }, () => {
-      shakeX.value = withTiming(6, { duration: 50 }, () => {
-        shakeX.value = withTiming(-4, { duration: 50 }, () => {
-          shakeX.value = withTiming(4, { duration: 50 }, () => {
-            shakeX.value = withTiming(0, { duration: 50 });
-          });
-        });
-      });
-    });
-  }, [shakeX]);
-
-  // Found: light the cells, then let the trip card rise once they've lit
-  const showFound = (trip: Trip, fromPin: boolean) => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  const { width } = useWindowDimensions();
+  const styles = useMemo(() => makeStyles(C, width), [C, width]);
+  const [mode, setMode] = useState<Mode>("entry");
+  const [pin, setPin] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<Trip | null>(null);
+  const [retry, setRetry] = useState<TripInvite | null>(null);
+  const [focused, setFocused] = useState(false);
+  const input = useRef<TextInputInstance>(null);
+  const locked = useRef(false);
+  const scroll = useRef<import("react-native").ScrollViewInstance>(null);
+  const saved = !!preview && trips.some(t => t.id === preview.id);
+  const secondary = !!preview || mode !== "entry";
+  const dates = (t: Trip) => shortDay(t.start) + " – " + shortDay(t.end);
+  const close = () => router.canGoBack() ? router.back() : router.replace("/(tabs)");
+  const switchMode = (next: Mode) => {
     Keyboard.dismiss();
-    if (!fromPin) { setPreviewTrip(trip); return; }
-    setPinLit(true);
-    setTimeout(() => setPreviewTrip(trip), 480);
+    setMode(next);
+    setError("");
+    setRetry(null);
+    setPreview(null);
+    scroll.current?.scrollTo({ y: 0, animated: false });
   };
 
-  const handlePasteRef = useRef<() => void>(() => {});
-  // eslint-disable-next-line react-hooks/refs -- latest-value ref: handlePaste always reads the current digits and handlers, it is only called from events
-  handlePasteRef.current = async () => {
+  const lookup = async (invite: TripInvite) => {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setRetry(null);
+    setError("");
     try {
-      const text = await Clipboard.getStringAsync();
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      // An invite link works here too, so there's no separate link screen
-      const linkId = text.match(INVITE_LINK)?.[1];
-      if (linkId) { setDigits(EMPTY_PIN); submitTripId(linkId); return; }
-      const clean = text.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6);
-      if (!clean) return;
-      const next = [...EMPTY_PIN];
-      for (let i = 0; i < clean.length; i++) next[i] = clean[i];
-      setDigits(next);
-      setCodeError(null);
-      if (clean.length === 6) {
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-        submitPin(clean);
-      } else {
-        pinRefs.current[clean.length]?.focus();
-      }
-    } catch {}
-  };
-  const handlePaste = useCallback(() => { handlePasteRef.current(); }, []);
-  const styles = useMemo(() => makeGreetingStyles(C, isDark), [C, isDark]);
-
-  // Opened by a link there may be nothing underneath, so fall back to Home
-  const closeSheet = () => { if (router.canGoBack()) router.back(); else router.replace("/(tabs)"); };
-
-  // Shared reveal → navigate flow for all entry modes
-  const revealAndNavigate = useCallback((trip: Trip) => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setFoundTrip(trip);
-  }, []);
-
-  const handleRevealContinue = useCallback(() => {
-    if (!foundTrip) return;
-    if (router.canGoBack()) router.back();
-    router.push(`/shared/${foundTrip.id}`);
-  }, [foundTrip, router]);
-
-  const submitPin = async (pin: string) => {
-    if (resolving) return;
-    setResolving(true);
-    setCodeError(null);
-    try {
-      const trip = await fetchTripByShortCode(pin);
+      const trip = invite.kind === "pin" ? await fetchTripByShortCode(invite.value) : await fetchTripById(invite.value);
       if (!trip) {
+        setError(invite.kind === "pin" ? "We couldn’t find that PIN. Check it with your organiser." : "This invite is unavailable. Ask your organiser for a new link.");
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        setCodeError("That PIN doesn't match any trip. Check with your organiser.");
-        triggerShake();
-        setDigits(EMPTY_PIN);
-        pinRefs.current[0]?.focus();
+        input.current?.focus();
         return;
       }
-      showFound(trip, true);
-    } catch (err: unknown) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      triggerShake();
-      setCodeError((err as { message?: string } | null)?.message || "Couldn't reach the server. Try again.");
-    } finally {
-      setResolving(false);
-    }
-  };
-
-  const submitTripId = async (id: string) => {
-    if (resolving) return;
-    setResolving(true);
-    setCodeError(null);
-    try {
-      const trip = await fetchTripById(id);
-      if (!trip) {
-        // Fallback — navigate directly if fetch fails (trip might still load on the page)
-        if (router.canGoBack()) router.back();
-        router.push(`/shared/${id}`);
-        return;
-      }
-      showFound(trip, false);
+      Keyboard.dismiss();
+      setPreview(trip);
+      scroll.current?.scrollTo({ y: 0, animated: false });
+      Haptics.selectionAsync();
     } catch {
-      if (router.canGoBack()) router.back();
-      router.push(`/shared/${id}`);
+      setRetry(invite);
+      setError("We couldn’t check your invite. Check your connection and try again.");
     } finally {
-      setResolving(false);
+      locked.current = false;
+      setBusy(false);
     }
   };
 
-  const handlePinChange = (val: string) => {
-    // Keyboard paste of a whole invite link lands here too
-    const linkId = val.match(INVITE_LINK)?.[1];
-    if (linkId) { setDigits(EMPTY_PIN); submitTripId(linkId); return; }
-    const clean = val.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 6);
-    const next = [...EMPTY_PIN];
-    for (let i = 0; i < clean.length; i++) next[i] = clean[i];
-    if (clean.length > pinValue.length) Haptics.selectionAsync();
-    setDigits(next);
-    if (codeError) setCodeError(null);
-    if (clean.length === 6) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      submitPin(clean);
+  const acceptInvite = (value: string, source: "paste" | "qr") => {
+    const invite = parseTripInvite(value);
+    setRetry(null);
+    if (!invite) {
+      setError(source === "qr" ? "That QR code isn’t a trip invite." : "Copy a trip PIN or invite link, then paste it here.");
+      return;
     }
+    setPin(invite.kind === "pin" ? invite.value : "");
+    void lookup(invite);
   };
-
-  const startOver = () => {
-    Haptics.selectionAsync();
-    setPreviewTrip(null);
-    setPinLit(false);
-    setDigits(EMPTY_PIN);
-    setCodeError(null);
-    setEntryMode("pin");
-    setTimeout(() => pinRefs.current[0]?.focus(), 350);
+  const paste = async () => {
+    try { acceptInvite(await Clipboard.getStringAsync(), "paste"); }
+    catch { setError("Couldn’t paste. Enter the PIN from your organiser."); }
   };
-
-  const pinValue = digits.join("");
-  const pinComplete = pinValue.length === 6;
-  const fmtDay = (d: string) => parseTripDate(d).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  const tripDates = (t: Trip) => `${fmtDay(t.start)} – ${fmtDay(t.end)}`;
-  const recentTrips = [...joinedTrips].sort((a, b) => a.start.localeCompare(b.start)).slice(0, 4);
-  const focusPin = () => pinRefs.current[0]?.focus();
-
+  const changePin = (value: string) => {
+    if (locked.current) return;
+    if (value.length > PIN_LEN || (value.length >= 4 && value.length - pin.length > 1)) {
+      acceptInvite(value, "paste");
+      return;
+    }
+    const next = value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    setPin(next);
+    setError("");
+    setRetry(null);
+    if (next.length === PIN_LEN) void lookup({ kind: "pin", value: next });
+  };
+  const openTrip = (trip: Trip) => router.replace({ pathname: "/trip/[id]", params: { id: trip.id } });
+  const confirm = () => {
+    if (!preview || locked.current) return;
+    locked.current = true;
+    if (saved) { openTrip(preview); return; }
+    const traveler = invites.find(row => row.trip.id === preview.id)?.travelerId;
+    handOffTrip(preview);
+    router.replace({ pathname: "/shared/[tripId]", params: { tripId: preview.id, join: "1", ...(traveler ? { traveler } : {}) } });
+  };
+  const tripRow = (trip: Trip, action: () => void) => (
+    <Pressable key={trip.id} onPress={action} disabled={busy} accessibilityRole="button" style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+      <CachedImage uri={trip.image} style={styles.thumb} />
+      <View style={{ flex: 1, gap: 3 }}>
+        <Text style={styles.label}>{trip.name}</Text>
+        <Text style={styles.detail}>{dates(trip)}</Text>
+      </View>
+      <CaretRight color={C.textSecondary} size={16} />
+    </Pressable>
+  );
+  const feedback = busy ? (
+    <View style={styles.status}><ActivityIndicator color={C.tealText} /><Text style={styles.detail}>Finding your trip…</Text></View>
+  ) : error ? (
+    <View style={{ gap: 4 }}>
+      <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>
+      {retry ? <Pressable accessibilityRole="button" style={styles.link} onPress={() => lookup(retry)}>
+        <Text style={styles.action}>Try again</Text>
+      </Pressable> : null}
+    </View>
+  ) : null;
   return (
     <>
-      <Stack.Screen
-        options={{
-          // Always shown: toggling a modal header's visibility remounts the screen and loses the found trip.
-          // It's transparent, so on the found-trip screen it just goes blank.
-          headerShown: true,
-          title: foundTrip ? "" : "Join a trip",
-          headerTransparent: true,
-          headerTitleStyle: { color: C.textPrimary },
-          headerShadowVisible: false,
-          // Newer iOS defaults sheets to a hard edge with a divider under the bar
-          scrollEdgeEffects: { top: "soft", bottom: "hidden", left: "hidden", right: "hidden" },
-          headerLeft: () => foundTrip ? null : (
-            <Pressable onPress={closeSheet} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close" style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
-              <X size={20} color={C.textPrimary} weight="bold" />
-            </Pressable>
-          ),
-        }}
-      />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
-            style={{ flex: 1, overflow: "hidden" as const }}
-          >
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={[styles.codeSheet, { paddingTop: Platform.OS === "ios" ? SHEET_BAR_H : 0, paddingBottom: insets.bottom + S.md, flexGrow: 1 }]}
-              showsVerticalScrollIndicator={false}
-            >
-              {/* Success reveal */}
-              {foundTrip ? (
-                <TripFoundReveal trip={foundTrip} C={C} onContinue={handleRevealContinue} />
-              ) : previewTrip ? (
-                // Trip found: the card rises in, the join button follows a beat later
-                <View key="preview">
-                  <Animated.View entering={FadeInDown.delay(140).springify().damping(18).stiffness(170)}>
-                    <TripPreviewCard trip={previewTrip} dates={tripDates(previewTrip)} />
-                  </Animated.View>
-                  <Animated.View entering={FadeInDown.delay(260).springify().damping(18).stiffness(170)}>
-                    <ScalePress
-                      onPress={() => revealAndNavigate(previewTrip)}
-                      accessibilityRole="button"
-                      style={[styles.codeSubmit, { backgroundColor: C.teal, marginTop: S.md }]}
-                    >
-                      <Text style={[styles.codeSubmitText, { color: C.onAccent }]} numberOfLines={1}>Join {previewTrip.name}</Text>
-                    </ScalePress>
-                    <Pressable onPress={startOver} hitSlop={8} accessibilityRole="button" style={({ pressed }) => [styles.startOver, { opacity: pressed ? 0.5 : 1 }]}>
-                      <Text style={styles.altLink}>Not this trip? Try another PIN</Text>
-                    </Pressable>
-                  </Animated.View>
-                </View>
-              ) : (
-              <Animated.View key="entry" exiting={FadeOut.duration(120)}>
-                <SegmentedControl
-                  accessibilityLabel="How to join"
-                  values={["PIN", "Scan QR"]}
-                  selectedIndex={entryMode === "pin" ? 0 : 1}
-                  onChange={(e) => {
-                    Haptics.selectionAsync();
-                    setCodeError(null);
-                    const mode = e.nativeEvent.selectedSegmentIndex === 0 ? "pin" : "qr";
-                    if (mode === "qr") Keyboard.dismiss();
-                    setEntryMode(mode);
-                  }}
-                  appearance={isDark ? "dark" : "light"}
-                  style={styles.modeTabs}
-                />
-
-              {/* PIN */}
-              {entryMode === "pin" && (
-                <Animated.View entering={FadeIn.duration(180)}>
-                  <Text style={styles.pinTitle}>Enter the 6-character PIN from your organiser</Text>
-                  <Animated.View style={[styles.pinBoxes, shakeStyle]}>
-                    {Array.from({ length: PIN_LEN }).map((_, i) => (
-                      <PinCell
-                        key={i}
-                        index={i}
-                        ch={pinValue[i] ?? ""}
-                        active={!resolving && !pinLit && i === Math.min(pinValue.length, 5) && !pinComplete}
-                        resolving={resolving}
-                        lit={pinLit}
-                        C={C}
-                        styles={styles}
-                        onPress={focusPin}
-                      />
-                    ))}
-                    <TextInput
-                      ref={(r) => { for (let i = 0; i < 6; i++) pinRefs.current[i] = r; }}
-                      value={pinValue}
-                      onChangeText={handlePinChange}
-                      keyboardType="default"
-                      autoCapitalize="characters"
-                      autoCorrect={false}
-                      textContentType="oneTimeCode"
-                      editable={!resolving && !pinLit}
-                      returnKeyType="go"
-                      onSubmitEditing={() => { if (pinComplete) submitPin(pinValue); }}
-                      accessibilityLabel="Trip PIN"
-                      caretHidden
-                      style={styles.pinHiddenInput}
-                    />
-                  </Animated.View>
-                  <View style={styles.pinHintRow}>
-                    <Text style={[styles.groupFooter, styles.pinHint, codeError ? { color: C.redText } : null]}>
-                      {codeError ?? (resolving ? "Finding your trip…" : "Not case-sensitive. Links work too.")}
-                    </Text>
-                    {codeError && pinComplete && !resolving ? (
-                      <Pressable onPress={() => submitPin(pinValue)} hitSlop={8} accessibilityRole="button" style={({ pressed }) => [styles.pasteChip, { opacity: pressed ? 0.6 : 1 }]}>
-                        <Text style={styles.pasteChipText}>Try again</Text>
-                      </Pressable>
-                    ) : (
-                      <Pressable onPress={handlePaste} hitSlop={8} accessibilityRole="button" accessibilityLabel="Paste PIN or invite link" style={({ pressed }) => [styles.pasteChip, { opacity: pressed ? 0.6 : 1 }]}>
-                        <ClipboardText size={14} color={C.tealText} weight="bold" />
-                        <Text style={styles.pasteChipText}>Paste</Text>
-                      </Pressable>
-                    )}
-                  </View>
-
-                  {recentTrips.length > 0 && (
-                    <View style={{ marginTop: S.xl }}>
-                      <Text style={styles.groupHeader}>Already joined</Text>
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        style={{ marginHorizontal: -S.lg }}
-                        contentContainerStyle={{ paddingHorizontal: S.lg, gap: S.sm }}
-                      >
-                        {recentTrips.map(t => (
-                          <ScalePress
-                            key={t.id}
-                            onPress={() => { closeSheet(); setTimeout(() => router.push(`/trip/${t.id}`), 320); }}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Open ${t.name}`}
-                            style={styles.joinedCard}
-                          >
-                            <CachedImage uri={t.image} style={styles.joinedThumb} />
-                            <Text style={styles.tripName} numberOfLines={2}>{t.name}</Text>
-                            <Text style={styles.previewSub} numberOfLines={1}>{tripDates(t)}</Text>
-                          </ScalePress>
-                        ))}
-                      </ScrollView>
-                    </View>
-                  )}
-                </Animated.View>
+      <Stack.Screen options={{
+        headerShown: true, headerTransparent: Platform.OS === "ios", headerShadowVisible: false,
+        title: preview ? (saved ? "Already added" : "Your invite") : mode === "qr" ? "Scan QR code" : mode === "saved" ? "My trips" : "Add a trip",
+        headerTitleStyle: { color: C.textPrimary },
+        headerLeft: () => (
+          <Pressable onPress={secondary ? () => switchMode("entry") : close} hitSlop={8} disabled={busy && secondary}
+            accessibilityRole="button" accessibilityLabel={secondary ? "Back" : "Close"} style={styles.close}>
+            {secondary ? <CaretLeft size={20} color={C.textPrimary} weight="bold" /> : <X size={20} color={C.textPrimary} weight="bold" />}
+          </Pressable>
+        ),
+      }} />
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
+        <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" showsVerticalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: S.lg, paddingTop: Platform.OS === "ios" ? SHEET_BAR_H + S.sm : S.md, paddingBottom: insets.bottom + S.md }}>
+          {preview ? (
+            <View style={{ gap: S.md }}>
+              <View style={styles.cover}>
+                {!!preview.image && <CachedImage uri={preview.image} style={StyleSheet.absoluteFill} />}
+                <LinearGradient colors={["transparent", "rgba(0,0,0,0.85)"]} style={StyleSheet.absoluteFill} />
+                <Text style={styles.name}>{preview.name}</Text>
+                <Text style={{ color: "#fff", fontSize: T.base }}>{dates(preview)}</Text>
+              </View>
+              {!!preview.organizer?.name && <Text style={styles.detail}>Organised by {preview.organizer.name}</Text>}
+              <ScalePress onPress={confirm} accessibilityRole="button" style={styles.codeSubmit}>
+                <Text style={styles.codeSubmitText}>{saved ? "Open itinerary" : "Join trip"}</Text>
+              </ScalePress>
+              <Pressable onPress={() => { setPin(""); switchMode("entry"); }} accessibilityRole="button" style={styles.link}>
+                <Text style={styles.action}>Use another invite</Text>
+              </Pressable>
+            </View>
+          ) : mode === "saved" ? (
+            [...trips].sort((a,b) => b.start.localeCompare(a.start)).map(t => tripRow(t, () => openTrip(t)))
+          ) : mode === "qr" ? (
+            <>
+              {busy || error ? feedback : <QRScanPane C={C} styles={styles} onScanned={data => acceptInvite(data, "qr")} />}
+              {!!error && <Pressable onPress={() => switchMode("qr")} style={styles.link} accessibilityRole="button"><Text style={styles.action}>Scan again</Text></Pressable>}
+              <Pressable disabled={busy} onPress={() => switchMode("entry")} style={styles.link} accessibilityRole="button"><Text style={styles.action}>Use a PIN or link</Text></Pressable>
+            </>
+          ) : (
+            <>
+              {invites.length > 0 && <View style={{ marginBottom: S.md }}>
+                <Text style={styles.label}>Your invitations</Text>
+                {invites.map(({ trip }) => tripRow(trip, () => { Keyboard.dismiss(); setPreview(trip); }))}
+              </View>}
+              <View style={styles.pinHeader}>
+                <Text style={[styles.label, { flex: 1 }]}>Enter your trip PIN</Text>
+                {pin.length > 0 && !busy && <Pressable onPress={() => { changePin(""); input.current?.focus(); }} hitSlop={8} accessibilityRole="button"><Text style={styles.action}>Clear</Text></Pressable>}
+              </View>
+              <View style={styles.boxes}>
+                {Array.from({ length: PIN_LEN }, (_, i) => (
+                  <PinCell key={i} index={i} ch={pin[i] || ""} active={focused && !busy && pin.length === i}
+                    lit={false} resolving={busy} C={C} styles={styles} onPress={() => input.current?.focus()} />
+                ))}
+                <TextInput ref={input} value={pin} onChangeText={changePin} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+                  autoCapitalize="characters" textContentType="oneTimeCode" autoCorrect={false} editable={!busy}
+                  accessibilityLabel="Trip PIN" accessibilityHint="Enter the code from your organiser" caretHidden
+                  selection={{ start: pin.length, end: pin.length }} returnKeyType="go"
+                  onSubmitEditing={() => pin.length >= 4 ? lookup({ kind: "pin", value: pin }) : setError("Enter the full PIN from your organiser.")}
+                  style={[StyleSheet.absoluteFill, { color: "transparent", backgroundColor: "transparent" }]} />
+              </View>
+              {feedback ?? <Text style={styles.hint}>Use the code from your organiser.</Text>}
+              {pin.length >= 4 && pin.length < PIN_LEN && !busy && !retry && (
+                <Pressable style={styles.link} accessibilityRole="button" onPress={() => lookup({ kind: "pin", value: pin })}><Text style={styles.action}>Find trip</Text></Pressable>
               )}
-
-              {/* QR scanner */}
-              {entryMode === "qr" && (
-                <Animated.View entering={FadeIn.duration(180)}>
-                  <QRScanPane
-                    C={C}
-                    styles={styles}
-                    onScanned={(data) => {
-                      const id = data.match(INVITE_LINK)?.[1] ?? null;
-                      if (id) {
-                        submitTripId(id);
-                      } else {
-                        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-                        setCodeError("That QR code isn't a trip invite.");
-                        setEntryMode("pin");
-                      }
-                    }}
-                  />
-                </Animated.View>
-              )}
-              </Animated.View>
-              )}
-            </ScrollView>
-          </KeyboardAvoidingView>
+              <Pressable onPress={paste} disabled={busy} accessibilityRole="button" style={({ pressed }) => [styles.row, { opacity: busy || pressed ? 0.5 : 1 }]}>
+                <ClipboardText size={22} color={C.tealText} /><Text style={styles.rowText}>Paste PIN or invite link</Text>
+              </Pressable>
+              <Pressable onPress={() => switchMode("qr")} disabled={busy} accessibilityRole="button" style={({ pressed }) => [styles.row, { opacity: busy || pressed ? 0.5 : 1 }]}>
+                <Scan size={22} color={C.tealText} /><Text style={styles.rowText}>Scan QR code</Text><CaretRight color={C.textSecondary} size={16} />
+              </Pressable>
+              {trips.length > 0 && <Pressable onPress={() => switchMode("saved")} disabled={busy} accessibilityRole="button" style={({ pressed }) => [styles.row, pressed && { opacity: 0.5 }]}>
+                <SuitcaseSimple size={22} color={C.tealText} /><Text style={styles.rowText}>My trips</Text>
+                <Text style={styles.detail}>{trips.length}</Text><CaretRight color={C.textSecondary} size={16} />
+              </Pressable>}
+            </>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </>
   );
 }
 
-function makeGreetingStyles(C: ThemeColors, isDark: boolean) {
+function makeStyles(C: ThemeColors, width: number) {
   return StyleSheet.create({
-    outer: {
-      position: "absolute", top: 0, left: 0, right: 0, zIndex: 10,
-      paddingHorizontal: S.md,
-    },
-    topBar: {
-      flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-      height: 44,
-    },
-    avatarRing: {
-      width: 36, height: 36, borderRadius: 18,
-      backgroundColor: isDark ? "rgba(0,0,0,0.5)" : "rgba(255,255,255,0.8)",
-      alignItems: "center", justifyContent: "center",
-    },
-    headerActions: {
-      flex: 1, flexDirection: "row", alignItems: "center", gap: S["2xs"],
-    },
-    unreadBadge: {
-      position: "absolute", top: -4, right: -4,
-      minWidth: 18, height: 18, borderRadius: 9,
-      backgroundColor: C.textPrimary,
-      borderWidth: 2, borderColor: C.card,
-      alignItems: "center", justifyContent: "center",
-      paddingHorizontal: 3,
-    },
-    unreadBadgeText: {
-      fontSize: T["2xs"], fontWeight: "700", color: C.bg,
-      lineHeight: 12,
-    },
-    codeSheet: {
-      paddingHorizontal: S.lg, paddingTop: S.xs, paddingBottom: S.xl,
-    },
-    sheetHeader: {
-      flexDirection: "row", alignItems: "center", justifyContent: "flex-end",
-      marginBottom: S.xs,
-    },
-    // ── Native grouped form ──
-    navBar: {
-      flexDirection: "row", alignItems: "center", height: 44, marginBottom: S.sm,
-    },
-    navSide: { width: 72, justifyContent: "center" },
-    navAction: { fontSize: T.lg, color: C.tealText },
-    navTitle: {
-      flex: 1, textAlign: "center", fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary,
-    },
-    backLink: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", marginBottom: S.md },
-    // Primary text: on the glass sheet the secondary grey drops below 2:1 over a bright photo
-    pinTitle: { fontSize: T.base, color: C.textPrimary, textAlign: "center", marginTop: S.xs, marginBottom: S.md },
-    pinBoxes: { flexDirection: "row", justifyContent: "center", gap: S.xs },
-    pinBox: {
-      width: 46, height: 58, borderRadius: R.lg, backgroundColor: C.elevated,
-      borderWidth: 1.5, borderColor: C.border, alignItems: "center", justifyContent: "center",
-    },
-    pinBoxActive: { borderColor: C.teal },
-    pinBoxFilled: { backgroundColor: C.card, borderColor: C.border },
-    pinBoxText: { fontSize: T["2xl"], fontWeight: T.semibold, color: C.textPrimary, fontVariant: ["tabular-nums"] },
-    modeTabs: { marginTop: S.xs, marginBottom: S.lg },
-    pinCell: {
-      width: PIN_W, height: Math.round(PIN_W * 1.25), borderRadius: R.lg,
-      borderWidth: 1.5, alignItems: "center", justifyContent: "center",
-    },
-    pinCellText: { fontSize: T["3xl"], fontWeight: T.bold, color: C.textPrimary, fontVariant: ["tabular-nums"] },
-    pinCaret: { width: 2, height: Math.round(PIN_W * 0.5), borderRadius: 1, backgroundColor: C.teal },
-    pasteChip: {
-      flexDirection: "row", alignItems: "center", gap: 4,
-      paddingHorizontal: S.sm, paddingVertical: 6, borderRadius: R.sm, backgroundColor: C.tealDim,
-    },
-    pasteChipText: { fontSize: T.sm, fontWeight: T.semibold, color: C.tealText },
-    joinedCard: { width: 140, gap: 2 },
-    joinedThumb: { width: 140, height: 96, borderRadius: R.md, backgroundColor: C.card, marginBottom: S.xs },
-    startOver: { alignSelf: "center", paddingVertical: S.md },
-    qrNote: { fontSize: T.sm, fontWeight: T.medium, color: C.textTertiary, marginTop: S.sm, textAlign: "center", paddingHorizontal: S.lg },
-    qrHint: { fontSize: T.base, color: C.textPrimary, textAlign: "center", marginTop: S.md },
-    pinHiddenInput: { position: "absolute", opacity: 0, width: 1, height: 1 },
-    pinHintRow: { flexDirection: "row", alignItems: "center", gap: S.sm, paddingHorizontal: S.xs, marginTop: S.sm, marginBottom: S.lg },
-    pinHint: { flex: 1, paddingHorizontal: 0, marginTop: 0, marginBottom: 0, color: C.textPrimary },
-    altGroup: { marginTop: S.xl },
-    altRowItem: { flexDirection: "row", alignItems: "center", gap: S.sm, minHeight: 50 },
-    altItemText: { flex: 1, fontSize: T.md, fontWeight: T.medium, color: C.textPrimary },
-    altBtn: { flexDirection: "row", alignItems: "center", gap: S.xs2, paddingVertical: S.xs },
-    altDivider: { width: StyleSheet.hairlineWidth, height: 16, backgroundColor: C.border },
-    altLink: { fontSize: T.md, fontWeight: T.medium, color: C.tealText },
-    // Boxless: groups sit on the sheet at its own gutter; inputs keep a hairline underline
-    group: {
-      overflow: "hidden", borderRadius: R.sm,
-    },
-    groupRow: {
-      flexDirection: "row", alignItems: "center", minHeight: 48,
-      gap: S.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.border,
-    },
-    rowLabel: { fontSize: T.lg, color: C.textPrimary, width: 84 },
-    rowInput: {
-      flex: 1, fontSize: T.lg, color: C.textPrimary, paddingVertical: S.sm,
-    },
-    rowInputPin: {
-      letterSpacing: 3, fontVariant: ["tabular-nums"], fontWeight: T.semibold,
-    },
-    rowAction: { fontSize: T.lg, color: C.tealText },
-    groupFooter: {
-      fontSize: 13, lineHeight: 18, color: C.textSecondary,
-      paddingHorizontal: S.md, marginTop: S.xs, marginBottom: S.lg,
-    },
-    groupHeader: {
-      fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2,
-      marginBottom: S.xs,
-    },
-    previewRow: {
-      flexDirection: "row", alignItems: "center", gap: S.sm2, paddingVertical: S.sm2,
-    },
-    previewThumb: { width: 64, height: 64, borderRadius: 10, backgroundColor: C.card },
-    previewName: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary },
-    previewSub: { fontSize: T.sm, color: C.textSecondary },
-    tripRow: {
-      flexDirection: "row", alignItems: "center", gap: S.sm2,
-      paddingVertical: S.xs2, minHeight: 56,
-    },
-    tripRowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
-    tripThumb: { width: 40, height: 40, borderRadius: 8, backgroundColor: C.card },
-    tripName: { fontSize: T.md, fontWeight: T.medium, color: C.textPrimary },
-    modeContent: {
-      alignItems: "center",
-      paddingHorizontal: S.xs,
-    },
-    checkingText: {
-      fontSize: T.xs, fontFamily: F.bold, lineHeight: 14, includeFontPadding: false, color: C.tealText,
-      letterSpacing: 1, textTransform: "uppercase",
-      textAlign: "center", marginTop: S.xs,
-    },
-    errorCallout: {
-      flexDirection: "row", alignItems: "flex-start", gap: 8,
-      marginTop: S.sm, padding: S.sm,
-      borderRadius: R.md,
-      backgroundColor: C.redDim,
-      borderWidth: 1, borderColor: C.redMid,
-      width: "100%",
-    },
-    errorCalloutText: {
-      flex: 1, fontSize: T.xs, fontWeight: T.medium,
-      color: C.redText, lineHeight: 17,
-    },
-    qrFrame: {
-      width: Dimensions.get("window").width - 80,
-      height: Dimensions.get("window").width - 80,
-      borderRadius: R["2xl"], overflow: "hidden",
-      backgroundColor: C.bg,
-      alignSelf: "center",
-    },
-    qrCorner: {
-      position: "absolute", width: 36, height: 36,
-      borderTopWidth: 3, borderLeftWidth: 3,
-      borderColor: C.teal, borderTopLeftRadius: 10,
-    },
-    codeInput: {
-      height: 50, borderRadius: R.md,
-      backgroundColor: C.elevated,
-      paddingHorizontal: S.sm,
-      fontSize: T.sm, color: C.textPrimary,
-      borderWidth: 1.5, borderColor: C.border,
-      marginBottom: S.xs,
-    },
-    linkPasteBtn: {
-      position: "absolute", right: 8, top: 0, bottom: 0,
-      justifyContent: "center",
-      paddingHorizontal: S.sm2, paddingVertical: S.xs2,
-    },
-    linkPasteBtnText: {
-      fontSize: T.xs, fontWeight: T.semibold,
-      color: C.textSecondary,
-      backgroundColor: C.bg,
-      paddingHorizontal: S.sm2, paddingVertical: 5,
-      borderRadius: R.sm, overflow: "hidden",
-    },
-    codeSubmit: {
-      height: 50, borderRadius: R.sm, width: "100%",
-      flexDirection: "row", alignItems: "center", justifyContent: "center", gap: S.xs,
-    },
-    codeSubmitText: {
-      fontSize: T.md, fontWeight: T.bold,
-    },
+    close: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+    pinHeader: { flexDirection: "row", alignItems: "center", marginBottom: S.sm2 },
+    label: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.3 },
+    boxes: { flexDirection: "row", justifyContent: "center", gap: S.xs },
+    pinCell: { width: Math.min(PIN_W, Math.floor((width - 2 * S.lg - (PIN_LEN - 1) * S.xs - 20) / PIN_LEN)), aspectRatio: 0.9, borderRadius: R.md, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+    pinCellText: { fontSize: T["2xl"], fontWeight: T.bold, color: C.textPrimary },
+    pinCaret: { width: 2, height: 24, backgroundColor: C.teal },
+    hint: { color: C.textSecondary, fontSize: T.sm, marginTop: S.sm, marginBottom: S.lg },
+    error: { color: C.redText, fontSize: T.sm, lineHeight: 19, marginVertical: S.sm },
+    status: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 46 },
+    row: { flexDirection: "row", alignItems: "center", gap: S.sm2, paddingVertical: 12, minHeight: 54, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.border },
+    rowText: { flex: 1, fontSize: T.base, fontWeight: T.medium, color: C.textPrimary },
+    detail: { fontSize: T.sm, color: C.textSecondary },
+    thumb: { width: 66, height: 50, borderRadius: R.sm },
+    link: { minHeight: 44, alignItems: "center", justifyContent: "center" },
+    action: { color: C.tealText, fontWeight: T.semibold, fontSize: T.base },
+    cover: { minHeight: 176, justifyContent: "flex-end", padding: S.md, borderRadius: R.xl, overflow: "hidden", gap: 4, backgroundColor: "#163537" },
+    name: { color: "#fff", fontSize: T["2xl"], fontWeight: T.bold, letterSpacing: -0.4 },
+    qrFrame: { width: "75%", maxWidth: 250, aspectRatio: 1, borderRadius: R.xl, overflow: "hidden", alignSelf: "center" },
+    qrCorner: { position: "absolute", width: 32, height: 32, borderTopWidth: 3, borderLeftWidth: 3, borderColor: C.teal, borderTopLeftRadius: 10 },
+    qrHint: { textAlign: "center", color: C.textPrimary, fontSize: T.base },
+    qrNote: { textAlign: "center", color: C.textSecondary, marginTop: S.sm, paddingHorizontal: S.md },
+    codeSubmit: { backgroundColor: C.teal, minHeight: 50, borderRadius: R.full, alignItems: "center", justifyContent: "center" },
+    codeSubmitText: { fontSize: T.md, color: C.onAccent, fontWeight: T.semibold },
   });
 }
-
-// ── Trip Row (All Trips list) ──────────────────────────────────────────────────

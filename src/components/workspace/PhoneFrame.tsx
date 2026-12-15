@@ -14,6 +14,10 @@ const GEO: Record<Device, { rim: number; bezel: number; bodyR: number; screenR: 
   android: { rim: 4, bezel: 9, bodyR: 50, screenR: 42 },
 };
 
+export function statusBarHeight(device: Device, viewportWidth: number) {
+  return 54 * viewportWidth / (W - 2 * GEO[device].bezel);
+}
+
 interface PhoneFrameProps {
   isDark: boolean;
   device?: Device;
@@ -21,11 +25,12 @@ interface PhoneFrameProps {
   /** Screen background and status-bar ink, so the frame matches the previewed theme. */
   screenBg: string;
   statusInk: string;
+  edgeToEdge?: boolean;
   maxWidth?: number;
   children: ReactNode;
 }
 
-export function PhoneFrame({ isDark, device = "iphone", finish, screenBg, statusInk, maxWidth = 320, children }: PhoneFrameProps) {
+export function PhoneFrame({ isDark, device = "iphone", finish, screenBg, statusInk, edgeToEdge, maxWidth = 320, children }: PhoneFrameProps) {
   const { rim: RIM, bezel: BEZEL, bodyR, screenR: SCREEN_R } = GEO[device];
   const band = FINISHES[device].find(f => f.key === finish) ?? FINISHES[device][0];
   const isIphone = device === "iphone";
@@ -130,7 +135,9 @@ export function PhoneFrame({ isDark, device = "iphone", finish, screenBg, status
           }}
         >
           {/* Status bar */}
-          <div style={{ position: "relative", height: px(54), flexShrink: 0, zIndex: 3, display: "flex", alignItems: "flex-end", justifyContent: "space-between", padding: `0 ${px(30)}px ${px(10)}px` }}>
+          <div style={{ position: edgeToEdge ? "absolute" : "relative", top: 0, width: "100%", pointerEvents: "none",
+            background: edgeToEdge ? `linear-gradient(to bottom, ${isDark ? "rgba(0,0,0,.55)" : "rgba(255,255,255,.7)"}, transparent)` : undefined,
+            height: px(54), flexShrink: 0, zIndex: 3, display: "flex", alignItems: "flex-end", justifyContent: "space-between", padding: `0 ${px(30)}px ${px(10)}px` }}>
             <span style={{ fontSize: px(15), fontWeight: 600, color: statusInk, letterSpacing: -0.2, lineHeight: 1 }}>{time}</span>
             <div style={{ display: "flex", alignItems: "center", gap: px(6) }}>
               <svg width={px(18)} height={px(11)} viewBox="0 0 18 11" aria-hidden="true">

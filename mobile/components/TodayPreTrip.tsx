@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, Pressable, ScrollView, Linking, Platform } from
 import type { StyleProp, ViewStyle } from "react-native";
 import { useRouter } from "expo-router";
 import {
-  WarningCircle, Clock, Calendar, Check, Images, FileText, MapPin, NavigationArrow, CaretRight, Play,
+  FirstAid, Translate, Car, WarningCircle, Clock, Calendar, Check, Images, FileText, NavigationArrow, CaretRight, Play,
 } from "phosphor-react-native";
 import { CachedImage } from "@/components/CachedImage";
 import { ScalePress } from "@/components/ScalePress";
@@ -89,9 +89,11 @@ function Card({ children, style }: { children: React.ReactNode; C: ThemeColors; 
   return <View style={[s.card, style]}>{children}</View>;
 }
 
-/** First sentence of an organiser note, without links, for a one-line preview */
-function infoPreview(body: string): string {
-  return body.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s/)[0] ?? "";
+function noteIcon(title: string) {
+  if (/medical|health|first aid|insurance/i.test(title)) return FirstAid;
+  if (/getting around|transport|taxi|driving/i.test(title)) return Car;
+  if (/language|phrases|translation|vocabulary|\btwi\b/i.test(title)) return Translate;
+  return FileText;
 }
 
 /** "Check-in at X", "Overnight at X", "Check-out from X": the hotel is X */
@@ -220,7 +222,7 @@ export function PreTripSheetContent({ trip, todayISO, weatherCoord }: { trip: Tr
     const tasks = all.filter(i => i.deadline || i.actionUrl);
     tasks.sort((a, b) => Number(!!a.completed) - Number(!!b.completed) || (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
     const notes = all.filter(i => !i.deadline && !i.actionUrl);
-    return { tasks: tasks.slice(0, 4), notes: notes.slice(0, 3), more: tasks.length > 4 || notes.length > 3 };
+    return { tasks: tasks.slice(0, 4), notes: notes.slice(0, 3), moreTasks: tasks.length > 4, moreNotes: notes.length > 3 };
   }, [trip.info, isLeader]);
 
   const stays = useMemo(() => tripStays(trip), [trip]);
@@ -238,7 +240,7 @@ export function PreTripSheetContent({ trip, todayISO, weatherCoord }: { trip: Tr
   }, [weatherKey, trip.start, daysUntil]);
 
   const openTrip = () => { Haptics.selectionAsync(); router.push(`/trip/${trip.id}`); };
-  const openInfo = () => { Haptics.selectionAsync(); router.push({ pathname: "/trip/info", params: { tripId: trip.id } }); };
+  const openInfo = (itemId?: string) => { Haptics.selectionAsync(); router.push({ pathname: "/trip/info", params: { tripId: trip.id, itemId } }); };
 
   let delay = 0;
   const next = () => { const d = delay; delay = Math.min(delay + 60, 360); return d; };
@@ -257,7 +259,7 @@ export function PreTripSheetContent({ trip, todayISO, weatherCoord }: { trip: Tr
         {/* Before you go */}
         {todo.tasks.length > 0 && (
           <FadeIn delay={next()}>
-            <SectionHeader title="Before you go" action={todo.more ? "See all" : undefined} onAction={openInfo} C={C} first />
+            <SectionHeader title="Before you go" action={todo.moreTasks ? "See all" : undefined} onAction={() => openInfo()} C={C} first />
             <Card C={C} isDark={isDark}>
               {todo.tasks.map((item, i) => {
                 const st = infoStatusLabel(infoStatus(item, todayISO), item, todayISO);
@@ -265,18 +267,15 @@ export function PreTripSheetContent({ trip, todayISO, weatherCoord }: { trip: Tr
                 return (
                   <Pressable
                     key={item.id}
-                    onPress={openInfo}
+                    onPress={() => openInfo(item.id)}
                     accessibilityRole="button"
                     accessibilityLabel={`${item.title}${st ? `, ${st.label}` : ""}`}
                     style={({ pressed }) => [s.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border }, pressed && { opacity: 0.7 }]}
                   >
-                    <View style={[s.rowIcon, { backgroundColor: tone ? tone.bg : C.elevated }]}>
-                      {st ? <st.Icon size={17} color={tone!.text} weight="bold" /> : <FileText size={17} color={C.textSecondary} weight="regular" />}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[s.rowTitle, { color: C.textPrimary }]} numberOfLines={2}>{item.title}</Text>
-                      {st ? <Text style={[s.rowSub, { color: tone!.text, marginTop: 0 }]}>{st.label}</Text> : null}
-                    </View>
+                    {st ? <st.Icon size={21} color={st.toneKey === "upcoming" ? C.tealText : tone!.text} /> : <FileText size={21} color={C.textSecondary} />}
+                    <Text style={[s.rowTitle, { flex: 1, color: C.textPrimary }]}>{item.title}</Text>
+                    {st ? <Text style={{ fontSize: T.sm, color: st.toneKey === "upcoming" ? C.textSecondary : tone!.text }}>{st.label}</Text> : null}
+                    <CaretRight size={14} color={C.textSecondary} />
                   </Pressable>
                 );
               })}
@@ -293,7 +292,7 @@ export function PreTripSheetContent({ trip, todayISO, weatherCoord }: { trip: Tr
               <DaleEventCard
                 ev={flight}
                 C={C}
-                glass
+                glass="frost"
                 onPress={() => { Haptics.selectionAsync(); router.push({ pathname: "/trip/event", params: { tripId: trip.id, eventId: flight.id } }); }}
               />
             </View>
@@ -303,25 +302,19 @@ export function PreTripSheetContent({ trip, todayISO, weatherCoord }: { trip: Tr
         {/* From your organiser */}
         {todo.notes.length > 0 && (
           <FadeIn delay={next()}>
-            <SectionHeader title="From your organiser" action={todo.tasks.length === 0 && todo.more ? "See all" : undefined} onAction={openInfo} C={C} />
+            <SectionHeader title="From your organiser" action={todo.moreNotes ? "See all" : undefined} onAction={() => openInfo()} C={C} />
             <Card C={C} isDark={isDark}>
-              {todo.notes.map((item, i) => (
-                <Pressable
-                  key={item.id}
-                  onPress={openInfo}
-                  accessibilityRole="button"
-                  accessibilityLabel={item.title}
-                  style={({ pressed }) => [s.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border }, pressed && { opacity: 0.7 }]}
-                >
-                  <View style={[s.rowIcon, { backgroundColor: C.elevated }]}>
-                    <FileText size={17} color={C.textSecondary} weight="regular" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[s.rowTitle, { color: C.textPrimary }]} numberOfLines={1}>{item.title}</Text>
-                    {item.body ? <Text style={[s.rowSub, { color: C.textSecondary, marginTop: 0 }]} numberOfLines={1}>{infoPreview(item.body)}</Text> : null}
-                  </View>
-                </Pressable>
-              ))}
+              {todo.notes.map((item, i) => {
+                const Icon = noteIcon(item.title);
+                return (
+                  <Pressable key={item.id} onPress={() => openInfo(item.id)} accessibilityRole="button"
+                    style={({ pressed }) => [s.row, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border }, pressed && { opacity: 0.7 }]}>
+                    <Icon size={21} color={C.textSecondary} />
+                    <Text style={[s.rowTitle, { flex: 1, color: C.textPrimary }]}>{item.title}</Text>
+                    <CaretRight size={14} color={C.textSecondary} />
+                  </Pressable>
+                );
+              })}
             </Card>
           </FadeIn>
         )}
@@ -356,37 +349,26 @@ export function PostTripSheetContent({ trip, todayISO }: { trip: Trip; todayISO:
   const openGallery = () => { Haptics.selectionAsync(); router.navigate("/(tabs)/media"); };
   const playTrip = () => { Haptics.selectionAsync(); router.push({ pathname: "/trip/slideshow", params: { tripId: trip.id } }); };
 
-  // A one-line recap of what the trip was
-  const recap = useMemo(() => {
-    const days = daysBetween(trip.start, trip.end) + 1;
-    const stays = tripStays(trip).length;
-    const flights = trip.events.filter(e => e.type === "flight").length;
-    return [
-      days > 0 ? `${days} ${days === 1 ? "day" : "days"}` : "",
-      stays ? `${stays} ${stays === 1 ? "hotel" : "hotels"}` : "",
-      flights ? `${flights} ${flights === 1 ? "flight" : "flights"}` : "",
-    ].filter(Boolean).join(", ");
-  }, [trip]);
+  const destination = trip.destination?.trim();
+  const places = destination?.match(/^(.+?)\s*\(([^()]+,[^()]+)\)$/);
+  const subtitle = places && trip.name.toLowerCase().includes(places[1].toLowerCase())
+    ? places[2].split(/\s*,\s*/).join(" · ")
+    : destination;
 
   return (
     <View>
       <FadeIn delay={0}>
         <View style={s.header}>
-          <Text style={[s.scope, { color: C.textTertiary }]}>
+          <Text style={[s.scope, { color: C.textSecondary }]}>
             {/* Counting days only helps while it's recent; after that the dates say it */}
             {daysSince === 0 ? "Ended today, " : daysSince === 1 ? "Ended yesterday, " : daysSince < 14 ? `Ended ${daysSince} days ago, ` : ""}
             {fmtShort(trip.start)} – {fmtShort(trip.end)}{daysSince >= 14 ? ` ${trip.end.slice(0, 4)}` : ""}
           </Text>
           <Pressable onPress={openTrip} accessibilityRole="button" accessibilityLabel={`Open trip ${trip.name}`}>
-            <Text style={[s.tripName, { color: C.textPrimary }]} numberOfLines={2}>{trip.name}</Text>
+            <Text style={[s.tripName, { color: C.textPrimary }]}>{trip.name}</Text>
           </Pressable>
-          {trip.destination || recap ? (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 }}>
-              {trip.destination ? <MapPin size={10} color={C.textTertiary} weight="fill" /> : null}
-              <Text style={{ fontSize: T.base, fontWeight: T.medium, color: C.textSecondary, flexShrink: 1 }} numberOfLines={1}>
-                {[trip.destination, recap].filter(Boolean).join(", ")}
-              </Text>
-            </View>
+          {subtitle ? (
+            <Text style={[s.rowSub, { color: C.textSecondary, marginTop: 5 }]}>{subtitle}</Text>
           ) : null}
         </View>
       </FadeIn>
@@ -394,7 +376,7 @@ export function PostTripSheetContent({ trip, todayISO }: { trip: Trip; todayISO:
       <FadeIn delay={60}>
         {photoCount > 0 ? (
           <>
-            <SectionHeader title={`${photoCount} ${photoCount === 1 ? "photo" : "photos"} from the group`} action="See all" onAction={openGallery} C={C} />
+            <SectionHeader first title="Trip photos" action={`See all (${photoCount})`} onAction={openGallery} C={C} />
             <PhotoStrip media={visiblePhotos} C={C} />
           </>
         ) : (
@@ -411,7 +393,7 @@ export function PostTripSheetContent({ trip, todayISO }: { trip: Trip; todayISO:
           </Card>
         ) : null}
         <Card C={C} isDark={isDark} style={{ marginTop: S.sm }}>
-          <LinkRow label="Relive the itinerary" onPress={openTrip} C={C} Icon={Calendar} />
+          <LinkRow label="View itinerary" onPress={openTrip} C={C} Icon={Calendar} />
         </Card>
       </FadeIn>
     </View>

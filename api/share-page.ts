@@ -8,7 +8,7 @@ import { publishedTripView } from "./_tripView.js";
  * trip page. Only a published trip's name, place, dates and cover are exposed, the same as the
  * public shared page shows.
  */
-const APP_URL = (process.env.VITE_APP_URL || "https://dalefy.vercel.app").replace(/\/$/, "");
+const APP_URL = (process.env.VITE_APP_URL || "https://dalefy.app").replace(/\/$/, "");
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

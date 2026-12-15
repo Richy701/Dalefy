@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
-import { PhoneFrame } from "./PhoneFrame";
+import { PhoneFrame, statusBarHeight } from "./PhoneFrame";
 import { DEVICES, FINISHES, type Device } from "./phoneFrameConfig";
 import { Popover, PopoverContent, PopoverTrigger, PopoverTitle, PopoverDescription } from "@/components/ui/popover";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
@@ -103,9 +103,10 @@ export function MobilePreview({ trip, onClose, events, activeEventId, viewAsName
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(280);
-  const [frameColors, setFrameColors] = useState({ bg: "transparent", ink: "currentColor" });
+  const [frameColors, setFrameColors] = useState({ bg: "transparent", ink: "currentColor", edgeToEdge: false });
   const payload = useMemo(() => ({
     trip: { ...trip, events: events ?? trip.events, info: (trip.info ?? []).filter(item => prefs.role === "leader" && !viewAsName || !item.leaderOnly) },
+    statusHeight: statusBarHeight(prefs.device, prefs.viewportWidth) / prefs.textScale,
     brand, theme: previewTheme, textScale: prefs.textScale, today: prefs.today, role: viewAsName ? "traveler" : prefs.role, reducedMotion: prefs.reducedMotion,
     activeEventId: prefs.followEditor && (events ?? trip.events).some(event => event.id === activeEventId) ? activeEventId : null,
   }), [trip, events, brand, previewTheme, prefs, activeEventId, viewAsName]);
@@ -253,7 +254,7 @@ export function MobilePreview({ trip, onClose, events, activeEventId, viewAsName
 
       {/* Phone frame container */}
       <div className="flex-1 min-h-0 overflow-hidden p-4">
-        <PhoneFrame isDark={isDark} device={prefs.device} finish={prefs.finish[prefs.device]} screenBg={frameColors.bg} statusInk={frameColors.ink} maxWidth={480}>
+        <PhoneFrame isDark={isDark} device={prefs.device} finish={prefs.finish[prefs.device]} screenBg={frameColors.bg} statusInk={frameColors.ink} edgeToEdge={frameColors.edgeToEdge} maxWidth={480}>
           <div ref={viewportRef} style={{ position: "relative", height: "100%", overflow: "hidden" }}>
             {bootStatus !== "ready" && <div role="status" className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-card px-4 text-center text-xs text-muted-foreground">
               {bootStatus === "loading" ? "Loading mobile preview…" : <>The mobile preview couldn’t load.<button className="text-link underline" onClick={() => { setBootStatus("loading"); iframeRef.current?.contentWindow?.location.reload(); }}>Reload preview</button></>}

@@ -22,8 +22,8 @@ import {
   Bed,
   Hash,
   Users, Copy, CaretRight, CaretLeft,
-  Armchair, Door,
-  MapPin, Phone,
+  Armchair, Door, AirplaneTakeoff, AirplaneLanding,
+  MapPin, Phone, CalendarBlank, Clock,
 } from "phosphor-react-native";
 import * as Clipboard from "expo-clipboard";
 import { useTrips } from "@/context/TripsContext";
@@ -56,9 +56,40 @@ import { airlineAccent, airlineBrand } from "@/shared/airlines";
 import { IATA_CITY, IATA_AIRPORT, routeCodes } from "@/shared/airportNames";
 
 // Airline logo plate stays white in both themes so carrier marks render as designed
-const HERO_H = 460;
-const PASS_OVERLAP = 120;
+const HERO_H = 330;
+const PASS_OVERLAP = 70;
 const EV_HERO_H = 320;
+
+/** Give long organiser descriptions breathing room without changing their words. */
+function readableParagraphs(text: string): string {
+  return text.split(/\n\s*\n/).map(paragraph => {
+    if (paragraph.length < 220 || paragraph.includes("\n")) return paragraph;
+    return paragraph.replace(/([.!?])\s+(?=[A-Z][a-z])/g, (gap, punctuation, offset) => {
+      const before = paragraph.slice(0, offset + 1);
+      return /\b(?:Dr|Mr|Mrs|Ms|St|Mt|No|etc)\.$/.test(before) ? gap : `${punctuation}\n\n`;
+    });
+  }).join("\n\n");
+}
+
+function eventDescriptionSections(description: string) {
+  const sections = { overview: [] as string[], highlights: [] as string[], meeting: [] as string[], returning: [] as string[] };
+  for (const paragraph of readableParagraphs(description).split(/\n\s*\n/).filter(Boolean)) {
+    if (/^(?:please\s+)?meet\b|^meeting point\s*:/i.test(paragraph)) sections.meeting.push(paragraph);
+    else if (/^(?:you(?:'ll| will) be (?:dropped|taken|transferred) back|return transfer|return to the hotel)\b/i.test(paragraph)) sections.returning.push(paragraph);
+    else if (/^(?:see|visit|explore)\s/i.test(paragraph)) {
+      sections.highlights.push(...paragraph.split(/,\s+(?=(?:explore|visit|and finish at)\b)/i));
+    } else sections.overview.push(paragraph);
+  }
+  return sections;
+}
+
+function highlightCopy(text: string): { name: string; detail: string } | null {
+  const named = text.match(/^(?:See|Visit|Explore|and finish at)\s+([^,]+),\s*(.+)$/i);
+  if (named) return { name: named[1], detail: named[2].charAt(0).toUpperCase() + named[2].slice(1) };
+  const at = text.match(/^explore\s+(.+?)\s+at\s+([^,]+)$/i);
+  if (at) return { name: at[2], detail: at[1].charAt(0).toUpperCase() + at[1].slice(1) };
+  return null;
+}
 
 /** "#rrggbb" plus an alpha, as an rgba() string */
 function withAlpha(hex: string, a: number): string {
@@ -100,8 +131,6 @@ function passFill(hex: string): [string, string] {
   return [hexOf(at(k)), hexOf(at(Math.min(k + 0.22, 0.95)))];
 }
 const EV_PHOTO_H = 260;
-// Photo pages: tall enough that the photo itself shows before it melts into the blur
-const EV_PHOTO_PAGE_H = 320;
 // Event pages are for reading, so the blur sits darker here than on Home
 const EV_SHADE = "rgba(8,8,10,0.76)";
 // Organisers write whole instructions as titles: the longer it is, the quieter it gets, so it doesn't push the time away
@@ -345,7 +374,7 @@ export default function EventDetailScreen() {
     return e.image || t?.image || null;
   })();
   const photoPage = !!backdropImage;
-  const C = useMemo(() => (photoPage ? photoPalette(themeC, themeDark, true) : themeC), [photoPage, themeC, themeDark]);
+  const C = useMemo(() => photoPalette(themeC, themeDark, true), [photoPage, themeC, themeDark]);
   const isDark = themeDark;
   const { isLeader } = useTripRole(tripId);
   const insets = useSafeAreaInsets();
@@ -431,7 +460,12 @@ export default function EventDetailScreen() {
 
   // ── Non-flight unified detail ──
 
+  const descriptionSections = eventDescriptionSections(ev.description || "");
   const title = cleanEventTitle(ev.title, ev.type, ev.transferType);
+  const meetingTitle = title.match(/^(Meet\s+.+?)\s+at\s+(?:the\s+)?(.+?)(?:\s+at\s+(Terminal\s+.+))?$/i);
+  const titleParts = (ev.type === "dining" || ev.type === "activity") ? title.split(" – ") : [title];
+  const displayTitle = meetingTitle ? meetingTitle[1] : titleParts[0];
+  const titleDetail = meetingTitle ? [meetingTitle[2], meetingTitle[3]].filter(Boolean).join("\n") : titleParts.slice(1).join(" – ");
   const isHotel = ev.type === "hotel";
 
   const sp = eventStatus(ev.status, C, ev.date);
@@ -538,7 +572,7 @@ export default function EventDetailScreen() {
   // An event with only a title and a time: a shorter photo and the time as a line, so the page reads as a summary
   const thin = !isHotel && !ev.location && !ev.description && !ev.notes && !hasDocs && detailRows.length === 0;
   // Photo pages scale the photo with the screen, so a short event doesn't leave the bottom half empty
-  const photoH = photoPage ? Math.max(EV_PHOTO_PAGE_H, Math.round(screenH * (thin ? 0.55 : 0.45))) : Math.round(EV_PHOTO_H * (thin ? 0.6 : 1));
+  const photoH = photoPage ? Math.min(280, Math.round(screenH * 0.30)) : Math.min(260, Math.round(EV_PHOTO_H * (thin ? 0.6 : 1)));
   // Activities and meals read as a story: what it is, when and where in one line, the description, then the day around it
   const isStory = ev.type === "activity" || ev.type === "dining";
   // Transfers share the story page's short header and Going row
@@ -627,49 +661,29 @@ export default function EventDetailScreen() {
           )}
           {/* The title leads; when it happens sits under it as one line */}
           {isStory || isHotel ? <Text style={[styles.heroFact, { color: categoryTone(ev.type, C).fg }]}>{TYPE_LABELS[ev.type]}</Text> : null}
-          <Text style={[styles.heroTitle, titleSize(isHotel ? stayName : title), { color: C.textPrimary }]}>{isHotel ? stayName : title}</Text>
+          <Text style={[styles.heroTitle, titleSize(isHotel ? stayName : displayTitle), { color: C.textPrimary }]}>{isHotel ? stayName : displayTitle}</Text>
+          {!isHotel && titleDetail ? <Text style={[styles.heroFact, { color: C.textSecondary }]}>{titleDetail}</Text> : null}
           {isHotel && stayDetail ? <Text style={[styles.heroFact, { color: C.textSecondary }]}>{stayDetail}</Text> : null}
           {nightLine ? <Text style={[styles.heroFact, { color: C.textSecondary }]}>{nightLine}</Text> : null}
           {isHotel && liveLine ? <Text style={[styles.heroFact, { color: C.tealText, fontWeight: T.semibold }]}>{liveLine}</Text> : null}
-          {/* When, on its own card: the first thing someone opening this on the day is looking for */}
-          {!isHotel && (thin || storyHeader) && (
-            <View style={{ gap: 2, marginTop: 2 }} accessible accessibilityLabel={[whenText, ev.date ? formatLongDate(ev.date) : null, durationText(ev.duration), liveLine].filter(Boolean).join(", ")}>
-              <Text style={[styles.heroFact, { color: C.textSecondary }]}>
-                {[
-                  storyHeader ? null : whenText,
-                  storyHeader && ev.date ? formatShortDate(ev.date) : null,
-                  storyHeader ? whenText : null,
-                  !storyHeader && ev.date ? formatLongDate(ev.date) : null,
-                  ev.date ? daysAgoText(ev.date) : null,
-                  storyHeader && ev.date && !liveLine ? daysUntilText(ev.date) : null,
-                  whenText ? null : isTransfer ? "pickup time TBC" : "time to be confirmed",
-                  durationText(ev.duration),
-                ].filter(Boolean).join(", ")}
-              </Text>
-              {liveLine ? <Text style={[styles.heroFact, { color: C.tealText, fontWeight: T.semibold }]}>{liveLine}</Text> : null}
-            </View>
-          )}
-          {!isHotel && !thin && !storyHeader && (
-            <View style={[styles.whenCard, { backgroundColor: C.elevated }]} accessible accessibilityLabel={[whenText, ev.date ? formatLongDate(ev.date) : null, durationText(ev.duration), liveLine].filter(Boolean).join(", ")}>
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                {whenText ? <Text style={[styles.timeBig, { color: C.textPrimary }]}>{whenText}</Text> : null}
-                <Text style={[styles.whenLine, { color: whenText ? C.textSecondary : C.textPrimary }]}>
-                  {[
-                    ev.date ? formatLongDate(ev.date) : null,
-                    ev.date ? daysAgoText(ev.date) : null,
-                    whenText ? null : isTransfer ? "pickup time to be confirmed" : "time to be confirmed",
-                    durationText(ev.duration),
-                  ].filter(Boolean).join(", ")}
-                </Text>
-              </View>
-              {liveLine ? (
-                <View style={{ alignItems: "flex-end", gap: 2 }}>
-                  <Text style={[styles.whenLine, { color: C.textSecondary }]}>{endsIn ? "Ends in" : "Starts in"}</Text>
-                  <Text style={[styles.whenCountdown, { color: C.tealText }]}>{endsIn || startsIn}</Text>
-                </View>
-              ) : null}
-            </View>
-          )}
+          {(!isHotel || descriptionSections.meeting.length > 0) && <View style={styles.essentialsPanel}>
+            {!isHotel && <View style={styles.eventWhen}>
+              {ev.date && <View style={styles.essentialColumn}>
+                <View style={styles.essentialLabelRow}><CalendarBlank size={15} color={categoryTone(ev.type, C).fg} /><Text style={styles.essentialLabel}>Date</Text></View>
+                <Text style={styles.essentialValue}>{formatShortDate(ev.date)}</Text>
+              </View>}
+              {!(isTransfer && route) && <View style={styles.essentialColumn}>
+                <View style={styles.essentialLabelRow}><Clock size={15} color={categoryTone(ev.type, C).fg} /><Text style={styles.essentialLabel}>Time</Text></View>
+                <Text style={[styles.essentialValue, whenText && { color: categoryTone(ev.type, C).fg }]}>{whenText || "To be confirmed"}</Text>
+              </View>}
+              {durationText(ev.duration) ? <View style={styles.essentialColumn}><Text style={styles.essentialLabel}>Duration</Text><Text style={styles.essentialValue}>{durationText(ev.duration)}</Text></View> : null}
+            </View>}
+            {descriptionSections.meeting.map((text, index) => <View key={index} style={styles.meetingLine}>
+              <MapPin size={17} color={C.textSecondary} />
+              <RichText text={text.replace(/^Please\s+/i, "").replace(/^meet/i, "Meet")} style={[styles.infoValue, { color: C.textPrimary, flex: 1 }]} linkColor={C.tealText} />
+            </View>)}
+            {liveLine && <Text style={[styles.heroFact, { color: C.tealText, padding: S.sm }]}>{liveLine}</Text>}
+          </View>}
         </View>
 
         {/* Hotel: a ticket like the transfer's, check in and check out either side of the nights */}
@@ -709,17 +723,20 @@ export default function EventDetailScreen() {
           const phone = ev.contactPhone?.trim() ?? "";
           return (
             <View style={[styles.ticket, { backgroundColor: C.elevated }]}>
-              <View style={styles.ticketRoute}>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={[styles.stayLabel, { color: C.textTertiary }]}>From</Text>
-                  <Text style={[styles.ticketPlace, { color: C.textPrimary }]} numberOfLines={3}>{route.from}</Text>
+              <View style={styles.transferRoute}>
+                <View style={styles.transferStop}>
+                  <CategoryDot palette={C} type="transfer" transferType={ev.transferType} size={28} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.stayLabel, { color: C.textTertiary }]}>From</Text>
+                    <Text style={[styles.ticketPlace, { color: C.textPrimary }]}>{route.from}</Text>
+                  </View>
                 </View>
-                <View style={[styles.ticketArrow, { backgroundColor: tone.bg }]}>
-                  <CategoryDot palette={C} type="transfer" transferType={ev.transferType} size={32} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0, alignItems: "flex-end" }}>
-                  <Text style={[styles.stayLabel, { color: C.textTertiary }]}>To</Text>
-                  <Text style={[styles.ticketPlace, { color: C.textPrimary, textAlign: "right" }]} numberOfLines={3}>{route.to}</Text>
+                <View style={styles.transferStop}>
+                  <MapPin size={28} color={tone.fg} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[styles.stayLabel, { color: C.textTertiary }]}>To</Text>
+                    <Text style={[styles.ticketPlace, { color: C.textPrimary }]}>{route.to}</Text>
+                  </View>
                 </View>
               </View>
 
@@ -749,7 +766,9 @@ export default function EventDetailScreen() {
                         accessibilityRole={phone ? "button" : undefined}
                         accessibilityLabel={phone ? `Call ${driver}` : `Driver or guide, ${driver}`}
                       >
-                        <Text style={[styles.ticketNote, { color: C.textSecondary }]}>Driver or guide: <Text style={{ color: phone ? C.tealText : C.textPrimary }}>{driver}</Text></Text>
+                        <Text style={[styles.stayLabel, { color: C.textTertiary }]}>Driver or guide</Text>
+                        {ev.contactName?.trim() ? <Text style={[styles.ticketNote, { color: C.textPrimary }]}>{ev.contactName.trim()}</Text> : null}
+                        {phone ? <Text style={[styles.ticketNote, { color: C.tealText }]}>{phone}</Text> : null}
                       </Pressable>
                     ) : null}
                   </View>
@@ -769,6 +788,10 @@ export default function EventDetailScreen() {
           );
         })()}
 
+        {isStory && descriptionSections.overview.length > 0 && <View style={styles.eventIntro}>
+          {descriptionSections.overview.map((text, index) => <RichText key={index} text={text} style={[styles.infoValue, { color: C.textPrimary }]} linkColor={C.tealText} />)}
+        </View>}
+
         {/* Location card; a transfer's route already has its Directions, so only a map would be left */}
         {ev.location && (!route || locationCoords) && (
           <Animated.View>
@@ -783,14 +806,18 @@ export default function EventDetailScreen() {
             >
               {route ? null : (
                 <>
-                  {isHotel || isStory ? null : <Text style={styles.sectionLabel}>Where</Text>}
-                  <View style={[styles.locationRow, (isHotel || isStory) && { alignItems: "center" }]}>
+                  <View style={styles.locationHeading}>
+                    <Text style={[styles.sectionLabel, { marginBottom: 0 }]}>{isHotel ? "Address" : "Location"}</Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                      <Text style={{ fontSize: T.sm, fontWeight: T.medium, color: C.tealText }}>Directions</Text>
+                      <CaretRight size={13} color={C.tealText} />
+                    </View>
+                  </View>
+                  <View style={styles.locationRow}>
                     <View style={{ flex: 1, gap: 2 }}>
-                      {isHotel ? <Text style={[styles.stayLabel, { color: C.textTertiary }]}>Address</Text> : null}
                       <Text style={[styles.locationValue, { color: C.textPrimary }]}>{tidyLocation(ev.location)}</Text>
                       {atYourHotel ? <Text style={[styles.heroFact, { color: C.textSecondary }]}>At your hotel, no transfer needed</Text> : null}
                     </View>
-                    <Text style={{ fontSize: T.sm, fontWeight: T.medium, color: C.tealText }}>Directions</Text>
                   </View>
                 </>
               )}
@@ -820,8 +847,10 @@ export default function EventDetailScreen() {
                   ]}
                 >
                   <RowIcon size={16} color={C.textTertiary} weight="regular" style={{ marginTop: 2 }} />
-                  <Text style={[styles.detailListLabel, { color: C.textTertiary, minWidth: 90 }]}>{row.label}</Text>
-                  <Text style={[styles.detailListValue, { color: C.textPrimary, flex: 1 }]}>{row.value}</Text>
+                  <View style={{ flex: 1, minWidth: 0, gap: S.xs2 }}>
+                    <Text style={[styles.detailListLabel, { color: C.textTertiary }]}>{row.label}</Text>
+                    <Text style={[styles.detailListValue, { color: C.textPrimary }]}>{row.value}</Text>
+                  </View>
                   {row.onPress && <Copy size={12} color={C.textTertiary} weight="regular" style={{ marginLeft: S.xs2 }} />}
                 </Pressable>
               );
@@ -829,19 +858,42 @@ export default function EventDetailScreen() {
           </Animated.View>
         )}
 
-        {/* Notes / description — single section, no double label */}
-        {(ev.description || ev.notes) && (
-          <Animated.View style={styles.infoCard}>
-            {isStory ? null : <MicroLabel color={C.textPrimary} style={{ marginBottom: S.sm }}>Good to know</MicroLabel>}
-            {ev.description && (
-              <RichText text={ev.description} style={[styles.infoValue, isStory && styles.storyLede, { color: C.textPrimary }]} linkColor={C.tealText} />
-            )}
-            {ev.description && ev.notes && <View style={{ height: S.sm }} />}
-            {ev.notes && (
-              <RichText text={ev.notes} style={[styles.infoValue, { color: C.textPrimary }]} linkColor={C.tealText} />
-            )}
-          </Animated.View>
-        )}
+        {/* Distinct reading sections keep practical instructions out of the overview. */}
+        {(ev.description || ev.notes) && (() => {
+          const sections = descriptionSections;
+          const textBlocks = (items: string[]) => items.map((text, index) => (
+            <View key={index} style={index > 0 ? styles.textBreak : undefined}>
+              <RichText text={text} style={[styles.infoValue, { color: C.textPrimary }]} linkColor={C.tealText} />
+            </View>
+          ));
+          return <View style={styles.descriptionSections}>
+            {!isStory && sections.overview.length > 0 && <View style={styles.descriptionSection}>
+              {!isStory && <Text accessibilityRole="header" style={styles.descriptionHeading}>Good to know</Text>}
+              {textBlocks(sections.overview)}
+            </View>}
+            {sections.highlights.length > 0 && <View style={styles.stopsPanel}>
+              {sections.highlights.map((text, index) => {
+                const place = highlightCopy(text);
+                return <View key={index} style={[styles.stopRow, index > 0 && styles.stopDivider]}>
+                  <View style={styles.placeDetail}>
+                    {place && <View style={styles.placeHeading}>
+                      <View style={[styles.placeIcon, { backgroundColor: categoryTone(ev.type, C).bg }]}><MapPin size={16} color={categoryTone(ev.type, C).fg} weight="fill" /></View>
+                      <Text accessibilityRole="header" style={[styles.placeName, { flex: 1 }]}>{place.name}</Text>
+                    </View>}
+                    <RichText text={place ? place.detail : text} style={[styles.infoValue, { color: C.textSecondary }]} linkColor={C.tealText} />
+                  </View>
+                </View>;
+              })}
+            </View>}
+            {sections.returning.length > 0 && <View style={styles.textBreak}>
+              {sections.returning.map((text, index) => <RichText key={index} text={text} style={[styles.infoValue, { color: C.textSecondary }]} linkColor={C.tealText} />)}
+            </View>}
+            {ev.notes && <View style={styles.descriptionSection}>
+              <Text accessibilityRole="header" style={styles.descriptionHeading}>Notes</Text>
+              {textBlocks(readableParagraphs(ev.notes).split(/\n\s*\n/))}
+            </View>}
+          </View>;
+        })()}
 
         {/* On the day: the forecast where the group is staying, and sunset for evening plans */}
         {conditions.length > 0 && (
@@ -962,10 +1014,9 @@ function GoingRow({ trip, ev, C, onPress }: { trip: Trip; ev: TravelEvent; C: Th
       accessibilityHint="Shows everyone on this trip"
       style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: S.sm, opacity: pressed ? 0.7 : 1 }]}
     >
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={{ fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2 }}>Going</Text>
-        <Text style={{ fontSize: T.sm, color: C.textSecondary }}>{ev.assignedTo?.length ? `${going.length} of the group` : `Everyone, ${going.length} travellers`}</Text>
-        {organiser ? <Text style={{ fontSize: T.sm, color: C.textSecondary }} numberOfLines={1}>With {organiser}, your organiser</Text> : null}
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text style={{ fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2 }}>{going.length} traveller{going.length === 1 ? "" : "s"}</Text>
+        {organiser ? <Text style={{ fontSize: T.sm, color: C.textSecondary }} >Organised by {organiser}</Text> : null}
       </View>
       <View style={{ flexDirection: "row" }}>
         {[...going].sort((x, y) => Number(!!y.avatar) - Number(!!x.avatar)).slice(0, 4).map((t, i) => (
@@ -1129,7 +1180,7 @@ function FlightDetailScreen({
   // The journey: what happens before the flight that day, the flight itself, and what follows
   // eslint-disable-next-line react-hooks/preserve-manual-memoization -- the list has trip?.id and the compiler wants all of trip, but only trip.id is read, inside the press handler
   const journey = useMemo(() => {
-    type Step = { key: string; icon: React.ReactNode; title: string; sub?: string; note?: string; time?: string | null; dashed?: boolean; onPress?: () => void; flight?: "start" | "end" };
+    type Step = { key: string; icon?: React.ReactNode; title: string; sub?: string; note?: string; time?: string | null; onPress?: () => void; flight?: "start" | "end" };
     const idx = neighbours.findIndex(e => e.id === ev.id);
     const before = idx > 0 ? neighbours.slice(0, idx) : [];
     const after = idx >= 0 ? neighbours.slice(idx + 1) : [];
@@ -1146,31 +1197,28 @@ function FlightDetailScreen({
     const onward = after[0]?.type === "flight" && (!after[0].depAirport || !arrCode || after[0].depAirport === arrCode) ? after[0] : null;
     const layover = onward ? minutesBetween(ev.endDate || ev.date, arrTime, onward.date, known(onward.time)) : null;
     const connection = layover != null && layover < 24 * 60 ? `${gapText(layover)} to change planes${arrCity ? ` in ${arrCity}` : ""}` : null;
-    const flightLeg = [dur ? `${dur.h}h${dur.m > 0 ? ` ${dur.m}m` : ""} in the air` : null, distance ? `${distance.toLocaleString()} km` : null].filter(Boolean).join(", ");
+    const flightLeg = [dur ? `${dur.h}h${dur.m > 0 ? ` ${dur.m}m` : ""} in the air` : null, distance ? `${distance.toLocaleString()} km` : null].filter(Boolean).join(" · ");
     return [
       ...before.map(toEvent),
       {
         key: "depart",
-        icon: <CategoryDot type="flight" size={28} base={C.bg} />,
-        title: `Depart ${depCity || depAirportName || depCode || "origin"}`,
-        sub: [depTerminal ? terminalLabel(depTerminal) : null, `gate ${live?.gate || ev.gate || "TBC"}`].filter(Boolean).join(", "),
+        title: depAirportName || depCity || depCode || "Departure",
+        sub: [depCity !== depAirportName && depCity, depTerminal && terminalLabel(depTerminal), (live?.gate || ev.gate) && `Gate ${live?.gate || ev.gate}`].filter(Boolean).join(" · "),
         note: flightLeg || undefined,
         time: depTime || null,
-        dashed: true,
         flight: "start",
       },
       {
         key: "arrive",
-        icon: <CategoryDot type="flight" size={28} base={C.bg} />,
-        title: `Arrive ${arrCity || arrAirportName || arrCode || "destination"}`,
-        sub: arrTz ? `${arrCity || arrAirportName || arrCode} local time` : undefined,
+        title: arrAirportName || arrCity || arrCode || "Arrival",
+        sub: [arrCity !== arrAirportName && arrCity, arrTerminalLabel].filter(Boolean).join(" · "),
         note: connection ?? undefined,
         time: arrTime || null,
         flight: "end",
       },
       ...after.map(toEvent),
     ] as Step[];
-  }, [neighbours, ev, C.bg, dur, distance, depCity, depAirportName, depCode, depTerminal, live?.gate, depTime, arrCity, arrAirportName, arrCode, arrTz, arrTime, router, trip?.id]);
+  }, [neighbours, ev, C.bg, dur, distance, depCity, depAirportName, depCode, depTerminal, live?.gate, depTime, arrCity, arrAirportName, arrCode, arrTerminalLabel, arrTime, router, trip?.id]);
 
 
   const flightColor = airlineAccent(airlineIata, C.card, isDark) ?? categoryTone("flight", C).fg;
@@ -1227,6 +1275,7 @@ function FlightDetailScreen({
                 maskElement={<LinearGradient colors={["#000", "#000", "transparent"]} locations={[0, 0.5, 0.92]} style={{ flex: 1 }} />}
               >
               <FlightRouteMap
+                key={`${ev.id}:${depCode}:${arrCode}`}
                 from={mapFrom}
                 to={mapTo}
                 fromCode={depCode}
@@ -1303,13 +1352,13 @@ function FlightDetailScreen({
                 </View>
               </View>
 
-              <View style={[fs.passPanel, { backgroundColor: P.panel }]}>
+              <View style={fs.passPanel}>
               <View style={fs.timesRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={[fs.timeLabel, { color: P.textTertiary }]}>Departs</Text>
                   <Text style={[fs.time, { color: P.textPrimary }]}>{depTime || "--:--"}</Text>
                   <Text style={[fs.timeMeta, { color: P.textTertiary }]} numberOfLines={2}>
-                    {[ev.date ? formatShortDate(ev.date) : null, depTerminal ? (/^\d|^[A-Z]$/.test(depTerminal) ? `Terminal ${depTerminal}` : depTerminal === "International" ? "Intl terminal" : `${depTerminal} terminal`) : depTz?.abbr || depTz?.offset].filter(Boolean).join(", ")}
+                    {[ev.date ? formatShortDate(ev.date) : null, depTerminal ? (/^\d|^[A-Z]$/.test(depTerminal) ? `Terminal ${depTerminal}` : depTerminal === "International" ? "Intl terminal" : `${depTerminal} terminal`) : depTz?.abbr || depTz?.offset].filter(Boolean).join("\n")}
                   </Text>
                 </View>
                 <View style={{ flex: 1, alignItems: "flex-end" }}>
@@ -1324,7 +1373,7 @@ function FlightDetailScreen({
                   </View>
                   <Text style={[fs.timeMeta, { color: P.textTertiary, textAlign: "right" }]} numberOfLines={2}>
                     {/* Same shape as the departure side: the terminal when it's known, else the time zone */}
-                    {[arrivalDate ? formatShortDate(arrivalDate) : null, arrTerminalLabel ?? (arrTz?.abbr || arrTz?.offset)].filter(Boolean).join(", ")}
+                    {[arrivalDate ? formatShortDate(arrivalDate) : null, arrTerminalLabel ?? (arrTz?.abbr || arrTz?.offset)].filter(Boolean).join("\n")}
                   </Text>
                 </View>
               </View>
@@ -1337,9 +1386,16 @@ function FlightDetailScreen({
               {/* stub: fixed slots, TBC until the airline or organiser confirms */}
               {/* With no gate or seat yet, one line says so instead of a row of TBCs */}
               {!stubFields[0].value && !stubFields[1].value ? (
-                <Text style={[fs.stubNote, { color: P.textSecondary }]}>
-                  {boardingEst ? <>Boarding from about <Text style={{ color: P.textPrimary, fontWeight: T.semibold }}>{boardingEst}</Text>, gate and seat at check-in</> : "Gate and seat at check-in"}
-                </Text>
+                <View style={fs.boardingRow}>
+                  {boardingEst && <View style={{ flex: 1 }}>
+                    <Text style={[fs.stubLabel, { color: P.textSecondary }]}>Est. boarding</Text>
+                    <Text style={[fs.stubValue, { color: P.textPrimary }]}>{boardingEst}</Text>
+                  </View>}
+                  <View style={{ flex: 1, alignItems: boardingEst ? "flex-end" : "flex-start" }}>
+                    <Text style={[fs.stubLabel, { color: P.textSecondary }]}>Gate & seat</Text>
+                    <Text style={[fs.boardingDetail, { color: P.textPrimary }]}>At check-in</Text>
+                  </View>
+                </View>
               ) : null}
               {/* The note above covers gate, seat and boarding; the row only shows when something else is left */}
               {(!stubFields[0].value && !stubFields[1].value ? stubFields.slice(3) : stubFields).length > 0 ? (
@@ -1379,31 +1435,42 @@ function FlightDetailScreen({
 
             {/* Your journey: the day around the flight as one timeline */}
             <View>
-              <Text style={[fs.dayTitle, { marginBottom: S.sm }]}>Your journey</Text>
+              <Text style={fs.dayTitle}>Your journey</Text>
               {journey.map((step, i) => (
                 <Pressable
                   key={step.key}
                   disabled={!step.onPress}
                   onPress={step.onPress}
                   accessibilityRole={step.onPress ? "button" : undefined}
-                  accessibilityLabel={[step.title, step.sub, step.time].filter(Boolean).join(", ")}
+                  accessibilityLabel={[step.flight === "start" ? "Departure" : step.flight ? "Arrival" : null, step.title, step.sub, step.time, step.note].filter(Boolean).join(", ")}
                   style={({ pressed }) => [
                     fs.jRow,
+                    i > 0 && !(step.flight === "end" && journey[i - 1].note) && fs.jDivider,
                     pressed && step.onPress ? { opacity: 0.6 } : null,
                   ]}
                 >
-                  <Text style={[fs.jTime, fs.jTimeCol, { color: step.time ? (step.flight ? C.textPrimary : C.tealText) : C.textTertiary }]}>{step.time ?? "TBC"}</Text>
-                  <View style={fs.jRail}>
-                    {step.icon}
-                    {i < journey.length - 1 && (
-                      <View style={[fs.jLine, step.dashed ? { borderStyle: "dashed", borderLeftWidth: 2, borderColor: C.border, backgroundColor: "transparent", width: 0 } : { backgroundColor: C.border }]} />
-                    )}
-                  </View>
+                  {step.icon}
                   <View style={fs.jBody}>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={[fs.jTitle, { color: C.textPrimary, fontWeight: step.flight ? T.semibold : T.medium }]} numberOfLines={2}>{step.title}</Text>
-                      {step.sub ? <Text style={[fs.jSub, { color: C.textSecondary }]} numberOfLines={2}>{step.sub}</Text> : null}
-                      {step.note ? <Text style={[fs.jNote, { color: C.textTertiary }]}>{step.note}</Text> : null}
+                      <View style={fs.jDetails}>
+                        {step.flight === "start" && <AirplaneTakeoff size={23} color={C.textPrimary} />}
+                        {step.flight === "end" && <AirplaneLanding size={23} color={C.textPrimary} />}
+                        <View style={{ flex: 1 }}>
+                          <Text style={fs.jTitle}>{step.title}</Text>
+                          {step.sub ? <Text style={fs.jSub}>{step.sub}</Text> : null}
+                        </View>
+                        <View style={{ alignItems: "flex-end" }}>
+                          <Text style={fs.jTime}>{step.time ?? "TBC"}</Text>
+                          {step.flight && <Text style={fs.jSub}>{step.flight === "start" ? depTz?.offset : arrTz?.offset}</Text>}
+                        </View>
+                      </View>
+                      {step.note ? (
+                        <View style={fs.jNote}>
+                          <View style={fs.jRule} />
+                          <Text style={{ flexShrink: 1, fontSize: T.sm, color: C.textSecondary }}>{step.note}</Text>
+                          <View style={fs.jRule} />
+                        </View>
+                      ) : null}
                     </View>
                     {step.onPress ? <CaretRight size={14} color={C.textTertiary} weight="regular" style={{ marginTop: 3 }} /> : null}
                   </View>
@@ -1456,19 +1523,21 @@ function FlightDetailScreen({
 function makeFlightStyles(C: ThemeColors) {
   return StyleSheet.create({
     hero: { overflow: "hidden" },
-    body: { paddingHorizontal: S.md, marginTop: -PASS_OVERLAP, gap: S.md },
+    body: { paddingHorizontal: S.md, marginTop: -PASS_OVERLAP, gap: S.lg },
+    boardingRow: { flexDirection: "row", flexWrap: "wrap", gap: S.lg, paddingHorizontal: S.md, paddingBottom: S.md, paddingTop: S.xs },
+    boardingDetail: { fontSize: T.md, lineHeight: 24, fontWeight: T.medium },
     untilText: { fontSize: T.sm, fontWeight: T.medium },
     sideCard: { marginHorizontal: -S.md },
-    jRow: { flexDirection: "row", gap: S.sm, paddingHorizontal: S.sm, marginHorizontal: -S.sm },
-    jTimeCol: { width: 44, paddingTop: 6 },
-    jRail: { width: 28, alignItems: "center" },
-    jLine: { flex: 1, width: 2, minHeight: 18, marginVertical: 4 },
-    jBody: { flex: 1, flexDirection: "row", gap: S.sm, paddingBottom: S.md, paddingTop: 4 },
-    jTitle: { fontSize: T.md, fontWeight: T.medium },
-    jSub: { fontSize: T.sm, marginTop: 2 },
-    jNote: { fontSize: T.sm, marginTop: S.sm },
-    jTime: { fontSize: T.sm, fontWeight: T.semibold, fontVariant: ["tabular-nums"] },
-    dayTitle: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2, marginTop: S.sm },
+    jRow: { flexDirection: "row", gap: S.sm },
+    jDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border, paddingTop: S.sm },
+    jBody: { flex: 1, flexDirection: "row", gap: S.sm, paddingVertical: S.xs },
+    jDetails: { flexDirection: "row", gap: S.sm, alignItems: "flex-start" },
+    jTitle: { lineHeight: 23, fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary },
+    jSub: { lineHeight: 20, fontSize: T.sm, marginTop: 3, color: C.textSecondary },
+    jNote: { flexDirection: "row", alignItems: "center", gap: S.sm, marginTop: S.md },
+    jRule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: C.border },
+    jTime: { fontSize: T.lg, lineHeight: 23, fontWeight: T.semibold, fontVariant: ["tabular-nums"], color: C.textPrimary },
+    dayTitle: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2, marginBottom: S.sm, marginTop: S.xs },
     sideRow: { flexDirection: "row", alignItems: "center", gap: S.sm, paddingHorizontal: S.md, paddingVertical: S.sm2 },
 
     pass: { borderRadius: R.lg, overflow: "visible" },
@@ -1484,7 +1553,7 @@ function makeFlightStyles(C: ThemeColors) {
     airlineName: { fontSize: T.md, fontWeight: T.semibold },
     flightNum: { fontSize: T.sm, marginTop: 1 },
 
-    routeRow: { flexDirection: "row", alignItems: "flex-start", paddingHorizontal: S.md, paddingTop: S.lg },
+    routeRow: { flexDirection: "row", alignItems: "flex-start", paddingHorizontal: S.md, paddingTop: S.xs },
     code: { width: "100%", fontSize: 46, lineHeight: 50, fontWeight: T.bold, letterSpacing: -1.5, fontVariant: ["tabular-nums"] },
     city: { fontSize: T.sm, marginTop: 2 },
     routeMid: { alignItems: "center", justifyContent: "center", paddingHorizontal: S.xs, paddingTop: 18, width: "30%", maxWidth: 116 },
@@ -1495,12 +1564,12 @@ function makeFlightStyles(C: ThemeColors) {
     timesRow: { flexDirection: "row", alignItems: "flex-start", paddingHorizontal: S.md, paddingTop: S.lg, paddingBottom: S.sm },
     timeLabel: { fontSize: T.sm, marginBottom: 2 },
     time: { fontSize: 30, lineHeight: 34, fontWeight: T.semibold, fontVariant: ["tabular-nums"], letterSpacing: -0.6 },
-    timeMeta: { fontSize: T.sm, marginTop: 2 },
+    timeMeta: { fontSize: T.sm, lineHeight: 19, marginTop: 4 },
     plusOneBadge: { paddingHorizontal: 5, paddingVertical: 2, borderRadius: 6, marginTop: 4 },
     plusOneText: { fontSize: T["2xs"], fontWeight: T.bold },
 
-    passPanel: { marginHorizontal: S.sm, marginTop: S.md, marginBottom: S.sm, borderRadius: R.md, overflow: "hidden" },
-    tear: { height: 20, justifyContent: "center", position: "relative", marginTop: S.xs },
+    passPanel: { marginHorizontal: S.sm, marginTop: S.md, marginBottom: S.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: P.border },
+    tear: { height: 12, justifyContent: "center" },
     tearLine: { marginHorizontal: S.md, borderTopWidth: StyleSheet.hairlineWidth },
     stub: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: S.md, paddingTop: S.xs, paddingBottom: S.md, rowGap: S.md },
     // A cell takes a third of the row but widens when the row has room, so "International" never truncates
@@ -1533,15 +1602,22 @@ function makeStyles(C: ThemeColors) {
     heroWrap: { position: "relative", justifyContent: "flex-end", marginBottom: S.md },
     heroBody: { paddingHorizontal: S.md, paddingBottom: S.md, gap: S.xs },
     heroTypeRow: { flexDirection: "row", alignItems: "center", gap: S.xs },
+    essentialsPanel: { backgroundColor: C.elevated, borderRadius: R.lg, marginTop: S.md, overflow: "hidden" },
+    essentialColumn: { flexGrow: 1, flexBasis: 120, gap: 4 },
+    essentialLabelRow: { flexDirection: "row", alignItems: "center", gap: S.xs2 },
+    placeHeading: { flexDirection: "row", alignItems: "center", gap: S.xs },
+    placeIcon: { width: 28, height: 28, borderRadius: 9, alignItems: "center", justifyContent: "center" },
+    essentialLabel: { fontSize: T.sm, color: C.textSecondary },
+    essentialValue: { fontSize: T.md, lineHeight: 23, fontWeight: T.semibold, color: C.textPrimary },
+    eventWhen: { flexDirection: "row", flexWrap: "wrap", gap: S.md, padding: S.md },
+    eventTime: { fontSize: T.md, lineHeight: 23, fontWeight: T.semibold, fontVariant: ["tabular-nums"] },
+    transferRoute: { paddingHorizontal: S.md, paddingBottom: S.md, gap: S.md },
+    transferStop: { flexDirection: "row", alignItems: "center", gap: S.sm },
     titleBlock: { paddingHorizontal: S.md, paddingBottom: S.lg, gap: 4 },
-    whenCard: { flexDirection: "row", alignItems: "center", gap: S.md, marginTop: S.md, paddingHorizontal: S.md, paddingVertical: S.sm2, borderRadius: R.xl },
-    whenLine: { fontSize: T.sm, lineHeight: 20 },
-    whenCountdown: { fontSize: T.md, fontWeight: T.semibold, fontVariant: ["tabular-nums"] },
-    timeBig: { fontSize: 30, lineHeight: 36, fontWeight: T.bold, letterSpacing: -0.6, fontVariant: ["tabular-nums"] },
     stayLabel: { fontSize: T.sm },
     ticket: { marginHorizontal: S.md, marginBottom: S.lg, borderRadius: R.xl, paddingTop: S.md, overflow: "hidden" },
     ticketRoute: { flexDirection: "row", alignItems: "flex-start", gap: S.sm, paddingHorizontal: S.md, paddingBottom: S.md },
-    ticketPlace: { fontSize: T.lg, fontWeight: T.semibold, letterSpacing: -0.2, marginTop: 2 },
+    ticketPlace: { lineHeight: 24, fontSize: T.lg, fontWeight: T.semibold, letterSpacing: -0.2, marginTop: 2 },
     ticketArrow: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", alignSelf: "center" },
     ticketPanel: { marginHorizontal: S.sm, borderRadius: R.lg, padding: S.md },
     ticketTime: { fontSize: 26, lineHeight: 30, fontWeight: T.semibold, fontVariant: ["tabular-nums"], letterSpacing: -0.5, marginTop: 2 },
@@ -1551,17 +1627,17 @@ function makeStyles(C: ThemeColors) {
     sectionLabel: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2, marginBottom: S.xs },
     heroType: { fontSize: T.sm, fontWeight: T.medium, flex: 1 },
     heroTitle: { fontSize: 28, lineHeight: 33, fontWeight: T.semibold, letterSpacing: -0.3 },
-    heroFact: { fontSize: T.base, fontWeight: T.medium },
+    heroFact: { lineHeight: 23, fontSize: T.base, fontWeight: T.medium },
 
     locationCard: {
       marginHorizontal: S.md, marginBottom: S.lg,
     },
     locationRow: {
-      flexDirection: "row", alignItems: "flex-start", gap: S.sm,
-      paddingVertical: S.sm,
+      alignItems: "stretch", gap: S.sm,
+      paddingVertical: S.xs,
     },
     locationLabel: { fontSize: T.sm, fontWeight: T.semibold, marginTop: 4 },
-    locationValue: { fontSize: T.md, fontWeight: T.medium, lineHeight: 20 },
+    locationValue: { fontSize: T.md, fontWeight: T.medium, lineHeight: 24 },
 
     whenRow: { flexDirection: "row", gap: S.md },
     whenLabel: { fontSize: T.sm, marginBottom: 2 },
@@ -1581,6 +1657,18 @@ function makeStyles(C: ThemeColors) {
       paddingHorizontal: S.md,
     },
     nextLogo: { width: 28, height: 28, borderRadius: 14, backgroundColor: "#fff" },
+    descriptionSections: { paddingHorizontal: S.md, marginBottom: S.xl, gap: S.lg },
+    descriptionSection: { gap: S.lg },
+    eventIntro: { marginHorizontal: S.md, marginBottom: S.lg, gap: S.sm },
+    meetingLine: { flexDirection: "row", alignItems: "center", gap: S.sm, padding: S.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+    locationHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: S.sm, marginBottom: S.xs },
+    stopsPanel: { backgroundColor: C.elevated, borderRadius: R.lg, overflow: "hidden" },
+    stopRow: { padding: S.md },
+    stopDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+    placeDetail: { minWidth: 0, gap: S.xs2 },
+    placeName: { fontSize: T.lg, lineHeight: 24, fontWeight: T.semibold, color: C.textPrimary },
+    textBreak: { paddingTop: S.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+    descriptionHeading: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary },
     infoValue: { fontSize: T.base, lineHeight: 23, fontWeight: T.regular },
     storyLede: { fontSize: T.md, lineHeight: 25 },
     conditionsRow: { flexDirection: "row", flexWrap: "wrap", gap: S.xs },
@@ -1595,7 +1683,7 @@ function makeStyles(C: ThemeColors) {
       paddingHorizontal: S.md, paddingVertical: S.sm,
     },
     detailListLabel: { fontSize: T.sm, fontWeight: T.medium },
-    detailListValue: { fontSize: T.base, fontWeight: T.medium },
+    detailListValue: { lineHeight: 23, fontSize: T.base, fontWeight: T.medium },
 
     docIcon: {
       width: 40, height: 40, borderRadius: R.sm,

@@ -1,41 +1,48 @@
+import { BlurView } from "expo-blur";
+import { IATA_CITY, routeCodes, placeToIata } from "@/shared/airportNames";
+import { getDestinationTz, getAirportTz } from "@/shared/timezones";
+import { LOCATION_COORDS, resolveCoords } from "@/shared/coordinates";
+import { fetchCurrentWeather, type Weather } from "@/services/weather";
+import { WeatherIcon } from "@/components/ui/WeatherIcon";
+import { publicTripLink } from "@/shared/tripLink";
 import {
-  View, Text, ScrollView, Pressable,
+  View, Text, ScrollView, Pressable, PanResponder, Modal,
   StyleSheet, RefreshControl, Platform, Share, Alert,
-  Dimensions, useWindowDimensions, Image } from "react-native";
+  Dimensions, useWindowDimensions } from "react-native";
 // Native only: react-native-web (the admin's web preview) has no ActionSheetIOS export
 const ActionSheetIOS: typeof import("react-native").ActionSheetIOS | null = Platform.OS === "ios" ? require("react-native").ActionSheetIOS : null;
 import Animated, {
   useSharedValue, useAnimatedStyle, useAnimatedScrollHandler,
-  type SharedValue,
+  type SharedValue, withTiming, useReducedMotion,
 } from "react-native-reanimated";
 import { CachedImage } from "@/components/CachedImage";
-import { airlineLogo } from "@/shared/airlineLogos";
+import { LinearGradient } from "expo-linear-gradient";
+import { FlightCard } from "@/components/DaleEventCard";
 import { ScalePress } from "@/components/ScalePress";
 import { FadeIn } from "@/components/FadeIn";
 import { Avatar, avatarColor } from "@/components/ui/Avatar";
 import { IconCircleButton } from "@/components/ui/IconCircleButton";
-import { CategoryDot, categoryIcon } from "@/components/ui/CategoryDot";
+import { CategoryDot } from "@/components/ui/CategoryDot";
 import * as Haptics from "@/services/haptics";
 import { useHiddenPhotos } from "@/services/hiddenPhotos";
 import { useRouter, Link, useLocalSearchParams } from "expo-router";
 import { parseTripDate } from "@/shared/dates";
-import { daysUntil, tripFactLine, shortDay, destinationFlag, nextEvent as findNextEvent, inDayOrder, timeToMinutes, todayKey } from "@/shared/tripSummary";
+import { daysUntil, destinationFlag, nextEvent as findNextEvent, inDayOrder, timeToMinutes, todayKey } from "@/shared/tripSummary";
 import { useToast } from "@/context/ToastContext";
 import { useState, useMemo, useCallback, useEffect } from "react";
 import {
   CalendarDots,
-  Bell, Plus, CaretRight,
+  Bell, Plus, CaretLeft, CaretRight, CaretDown, X,
   WifiSlash,
   Info, Export, Camera, ChatsTeardrop,
 } from "phosphor-react-native";
 import { NoTripsHero } from "@/components/ui/JoinTripNote";
-import { EmptyNote } from "@/components/ui/EmptyState";
 import { PhotoBackdrop, PhotoDissolve, photoPalette } from "@/components/ui/PhotoBackdrop";
 import { ListSkeleton } from "@/components/Skeleton";
 import { openJoinSheet, openSheet } from "@/services/openJoin";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
 import { SymbolView } from "expo-symbols";
-import { tidyTitleSeparators, tidyLocation } from "@/shared/eventTitle";
+import { tidyTitleSeparators } from "@/shared/eventTitle";
 import { rowTitle, rowSub } from "@/shared/eventDisplay";
 import * as Clipboard from "expo-clipboard";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -49,10 +56,12 @@ import { ScrollViewMarker } from "@/components/ScrollViewMarker";
 import { useNotifications } from "@/context/NotificationContext";
 import { usePreferences } from "@/context/PreferencesContext";
 import { useOrganiserPhoto } from "@/hooks/useOrganiserPhoto";
-import { type ThemeColors, T, R, S, F, TAB_BAR_HEIGHT, shadow, categoryTone } from "@/constants/theme";
+import { type ThemeColors, T, R, S, F, TAB_BAR_HEIGHT, shadow } from "@/constants/theme";
 import type { Trip, TravelEvent } from "@/shared/types";
 
-const HERO_H = 300;
+const HERO_H = 238;
+// Keep the same photograph-to-content transition in both Home themes.
+const HOME_PHOTO_FADE = [0.42, 0.64, 0.86] as const;
 // iOS 26: the round actions under the cover use the real Liquid Glass material
 const LIQUID_GLASS = isLiquidGlassAvailable();
 
@@ -343,8 +352,8 @@ function shareTrip(name: string, link: string) {
 }
 
 // ── Trip cards ──────────────────────────────────────────────────────────────
-// Other trips as Spotify-style squares, name and dates underneath. One size everywhere, in a row that swipes.
-function TripCard({ trip, styles, size }: { trip: Trip; styles: ReturnType<typeof makeStyles>; size: number }) {
+// Single trips have room for an inset caption over the cover.
+function TripCard({ trip, styles, size, wide }: { wide?: boolean; trip: Trip; styles: ReturnType<typeof makeStyles>; size: number }) {
   const { C } = useTheme();
   const { toast } = useToast();
   const { deleteTrip } = useTrips();
@@ -360,7 +369,7 @@ function TripCard({ trip, styles, size }: { trip: Trip; styles: ReturnType<typeo
     ? `${start.getDate()}–${end.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`
     : `${start.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${end.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
   const photo = <CachedImage uri={trip.image} style={StyleSheet.absoluteFill} accessible={false} />;
-  const tripLink = `${process.env.EXPO_PUBLIC_APP_URL ?? "https://dalefy.vercel.app"}/shared/${trip.id}`;
+  const tripLink = publicTripLink(trip.id);
   const copyLink = () => { Clipboard.setStringAsync(tripLink).then(() => toast("Link copied")).catch(() => {}); };
   const confirmLeave = () => {
     Alert.alert(`Leave ${trip.name}?`, "It comes off this phone and the organiser's list. You'll need the PIN or link to join again.", [
@@ -405,11 +414,16 @@ function TripCard({ trip, styles, size }: { trip: Trip; styles: ReturnType<typeo
       onLongPress={openActions}
       delayLongPress={350}
       accessibilityRole="button"
-      accessibilityLabel={`${trip.name}, ${trip.destination || ""}, ${isPast ? "past trip" : isActive ? "active now" : `${days} days away`}`}
+      accessibilityLabel={`${trip.name}, ${trip.destination || ""}, ${dateRange}, ${isPast ? "past trip" : isActive ? "active now" : `${days} days away`}`}
     >
-      <View style={[styles.tripArt, { width: size, height: size }]}>
+      <View style={[styles.tripArt, { width: size }, wide ? styles.wideTrip : { height: size }]}>
         {Platform.OS === "ios" && Link.AppleZoom ? <Link.AppleZoom>{photo}</Link.AppleZoom> : photo}
-        {/* When it is goes on the photo, so the caption is just what and where */}
+        {wide && (
+          <LinearGradient pointerEvents="none" colors={["transparent", "rgba(0,0,0,0.62)", "rgba(0,0,0,0.84)"]} locations={[0, 0.5, 1]} style={styles.tripCaption}>
+            <Text style={styles.wideTripName}>{trip.name}</Text>
+            <Text style={styles.wideTripDates}>{dateRange}</Text>
+          </LinearGradient>
+        )}
         {!isPast ? (
           <View style={[styles.tripChip, isActive && { backgroundColor: C.teal }]} accessible={false}>
             <Text style={[styles.tripChipText, isActive && { color: C.onAccent }]}>
@@ -418,18 +432,145 @@ function TripCard({ trip, styles, size }: { trip: Trip; styles: ReturnType<typeo
           </View>
         ) : null}
       </View>
-      <View style={styles.tripCardBody}>
+      {!wide && <View style={styles.tripCardBody}>
         <Text style={styles.tripCardName} numberOfLines={1}>{trip.name}</Text>
         <Text style={styles.tripCardSub} numberOfLines={1}>
           {flag ? `${flag}  ` : ""}{isPast ? dateRange : trip.destination || dateRange}
         </Text>
-      </View>
+      </View>}
     </ScalePress>
     </Link>
   );
 }
 
 // ── Home Screen ───────────────────────────────────────────────────────────────
+function DayPicker({ dates, index, C, dark, close, select }: {
+  dates: string[]; index: number; C: ThemeColors; dark: boolean;
+  close: () => void; select: (by: number) => void;
+}) {
+  const insets = useSafeAreaInsets();
+  const weeks: number[][] = [];
+  let lastMonday = "";
+  dates.forEach((date, i) => {
+    const d = parseTripDate(date);
+    const column = (d.getDay() + 6) % 7;
+    d.setDate(d.getDate() - column);
+    if (d.toDateString() !== lastMonday) {
+      lastMonday = d.toDateString();
+      weeks.push(Array(7).fill(-1));
+    }
+    weeks[weeks.length - 1][column] = i;
+  });
+  const first = parseTripDate(dates[0]);
+  const last = parseTripDate(dates[dates.length - 1]);
+  const month = (date: Date) => date.toLocaleDateString("en-GB", { month: "short" });
+  const range = dates[0].slice(0, 7) === dates[dates.length - 1].slice(0, 7)
+    ? first.toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+    : `${month(first)} ${first.getFullYear()} – ${month(last)} ${last.getFullYear()}`;
+  return (
+    <Modal transparent animationType="fade" visible onRequestClose={close}>
+      <View style={{ flex: 1, justifyContent: "flex-end", paddingHorizontal: 10, paddingBottom: Math.max(insets.bottom, 12) }}>
+        <Pressable accessibilityLabel="Close calendar" accessibilityRole="button" style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(0,0,0,0.28)" }]} onPress={close} />
+        <BlurView intensity={90} tint={dark ? "dark" : "light"} style={[calendar.sheet, {
+          borderColor: C.border, backgroundColor: Platform.OS === "android" ? C.bg : dark ? "rgba(18,18,22,0.58)" : "rgba(255,255,255,0.57)",
+        }]}>
+          <View style={calendar.heading}>
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={{ fontSize: 20, fontWeight: T.bold, color: C.textPrimary }}>{range}</Text>
+              <Text style={{ fontSize: T.sm, color: C.textSecondary }}>Day {index + 1} of {dates.length}</Text>
+            </View>
+            <Pressable hitSlop={6} accessibilityLabel="Close" accessibilityRole="button" onPress={close} style={[calendar.close, { backgroundColor: C.border }]}>
+              <X size={18} weight="bold" color={C.textPrimary} />
+            </Pressable>
+          </View>
+          <View style={calendar.week}>
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(label => (
+              <Text key={label} style={[calendar.weekday, { color: C.textSecondary }]}>{label}</Text>
+            ))}
+          </View>
+          <ScrollView bounces={weeks.length > 4}>
+            {weeks.map(week => (
+              <View key={week.find(i => i >= 0)} style={calendar.week}>
+                {week.map((i, column) => {
+                  if (i < 0) return <View key={column} style={calendar.cell} />;
+                  const date = parseTripDate(dates[i]);
+                  const selected = i === index;
+                  const start = i === 0 || dates[i - 1].slice(0, 7) !== dates[i].slice(0, 7);
+                  return (
+                    <Pressable key={column} accessibilityRole="button" accessibilityState={{ selected }}
+                      accessibilityLabel={`Day ${i + 1}, ${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`}
+                      style={calendar.cell} onPress={() => select(i - index)}>
+                      <View style={[calendar.number, selected && { backgroundColor: C.textPrimary }]}>
+                        <Text style={{ fontSize: 17, fontWeight: T.semibold, color: selected ? C.bg : C.textPrimary }}>{date.getDate()}</Text>
+                      </View>
+                      <Text style={{ fontSize: 11, fontWeight: T.semibold, color: C.tealText }}>{start ? month(date) : " "}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </ScrollView>
+        </BlurView>
+      </View>
+    </Modal>
+  );
+}
+
+const calendar = StyleSheet.create({
+  sheet: { maxHeight: "75%", padding: 10, borderRadius: 32, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth },
+  heading: { flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingTop: 10, paddingBottom: 18 },
+  close: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
+  week: { flexDirection: "row" },
+  weekday: { flex: 1, textAlign: "center", fontSize: 12, fontWeight: T.medium, paddingBottom: 6 },
+  cell: { flex: 1, alignItems: "center", paddingVertical: 3, gap: 2 },
+  number: { minWidth: 35, minHeight: 35, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+});
+
+function TripConditions({ trip, now, offline, styles }: {
+  trip: Trip; now: Date; offline: boolean; styles: ReturnType<typeof makeStyles>;
+}) {
+  const days = daysUntil(trip.start);
+  const place = useMemo(() => {
+    const destination = trip.destination || "";
+    const zone = getDestinationTz(destination);
+    // Match the destination rather than showing the weather at a connection.
+    const arrivals = trip.events.filter(e => e.type === "flight").map(e =>
+      e.arrAirport || routeCodes(e.location).to || routeCodes(e.title).to);
+    const code = arrivals.find(c => IATA_CITY[c] && destination.toLowerCase().includes(IATA_CITY[c].toLowerCase()))
+      || placeToIata(destination) || (zone && arrivals.find(c => getAirportTz(c) === zone));
+    return {
+      name: (code && IATA_CITY[code]) || destination,
+      tz: (code && getAirportTz(code)) || zone,
+      coords: (code && LOCATION_COORDS[code]) || resolveCoords(destination),
+    };
+  }, [trip]);
+  const [weather, setWeather] = useState<Weather | null>(null);
+  const finished = daysUntil(trip.end) < 0;
+  const interval = Math.floor(now.getTime() / 900000);
+  useEffect(() => {
+    if (!place.coords || offline || finished) { setWeather(null); return; }
+    const [lat, lng] = place.coords;
+    let cancelled = false;
+    fetchCurrentWeather([lng, lat]).then(w => { if (!cancelled) setWeather(w); });
+    return () => { cancelled = true; };
+  }, [place, offline, finished, interval]);
+  if (finished) return null;
+  const clock = place.tz && now.toLocaleTimeString("en-GB", { timeZone: place.tz, hour: "2-digit", minute: "2-digit" });
+  const text = [styles.conditionsText, styles.heroShadow];
+  if (days <= 0 && !weather && !clock) return null;
+  return (
+    <View style={styles.conditions}>
+      {days > 0 && <Text style={text}>{days === 1 ? "Tomorrow" : `${days} days to go`}</Text>}
+      {days > 0 && (clock || weather) && <Text style={text}>·</Text>}
+      {(clock || weather) && <Text style={text}>{[place.name, clock].filter(Boolean).join(" ")}</Text>}
+      {weather && <>
+        <WeatherIcon condition={weather.condition} isDay={weather.isDay} color={styles.conditionsText.color} size={15} />
+        <Text style={text}>{Math.round(weather.temp)}°C</Text>
+      </>}
+    </View>
+  );
+}
+
 export default function HomeScreen() {
   const { C: themeC, isDark: themeDark } = useTheme();
   const insets = useSafeAreaInsets();
@@ -475,8 +616,9 @@ export default function HomeScreen() {
 
   // Invites-style: the cover photo, blurred, carries down the whole page
   const photoPage = !!heroTrip?.image;
-  const C = useMemo(() => (photoPage ? photoPalette(themeC, themeDark, true) : themeC), [photoPage, themeDark, themeC]);
+  const C = useMemo(() => photoPalette(themeC, themeDark, true), [photoPage, themeDark, themeC]);
   const isDark = themeDark;
+  const photoShade = isDark ? "rgba(8,8,10,0.72)" : "rgba(247,247,249,0.72)";
   // In light mode the cover fades into the frost behind the title, so the title is dark text on the light page
   const styles = useMemo(() => makeStyles(C, isDark, photoPage && !isDark), [C, isDark, photoPage]);
 
@@ -504,46 +646,47 @@ export default function HomeScreen() {
     const ahead = date === today ? day.filter(e => { const m = timeToMinutes(e.time); return m == null || m >= nowMins; }) : day;
     return { date, events: ahead.length ? ahead : day, dayCount: dates.length };
   }, [heroTrip, now]);
-  // Every calendar day of the trip for the day strip, with the day's first real event for its icon
   const tripDays = useMemo(() => {
-    if (!heroTrip) return [] as { date: string; weekday: string; day: number; ev?: TravelEvent }[];
-    const out: { date: string; weekday: string; day: number; ev?: TravelEvent }[] = [];
+    if (!heroTrip) return [];
+    const dates = new Set(heroTrip.events.map(e => e.date).filter(Boolean));
     const end = parseTripDate(heroTrip.end);
-    for (let d = parseTripDate(heroTrip.start); d <= end && out.length < 60; d = new Date(d.getTime() + 86400000)) {
-      const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      // Itinerary order, the same as the card above, so untimed days still lead with the right event
-      const ev = inDayOrder(heroTrip.events.filter(e => e.date === date))[0];
-      out.push({ date, weekday: d.toLocaleDateString("en-GB", { weekday: "short" }), day: d.getDate(), ev });
+    const d = parseTripDate(heroTrip.start);
+    for (let i = 0; d <= end && i < 60; i++, d.setDate(d.getDate() + 1)) {
+      dates.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
     }
-    return out;
+    return [...dates].sort();
   }, [heroTrip]);
-  const nextEvent = heroDay.events[0];
-  const restEvents = heroDay.events.slice(1, 4);
+  const [pickedDay, setPickedDay] = useState<{ tripId: string; date: string } | null>(null);
+  const selected = pickedDay && pickedDay.tripId === heroTrip?.id && tripDays.includes(pickedDay.date) ? pickedDay.date : null;
+  const shownDate = selected || heroDay.date || tripDays[0];
+  const dayIndex = tripDays.indexOf(shownDate);
+  const plans = useMemo(() => selected && heroTrip
+    ? inDayOrder(heroTrip.events.filter(e => e.date === selected)) : heroDay.events, [heroTrip, selected, heroDay.events]);
+  const [choosingDay, setChoosingDay] = useState(false);
+  const offset = useSharedValue(0);
+  const reducedMotion = useReducedMotion();
+  const dayMotion = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }], opacity: 1 - Math.abs(offset.value) / 40 }));
+  const changeDay = useCallback((by: number) => {
+    setChoosingDay(false);
+    const date = tripDays[dayIndex + by];
+    if (!date || !heroTrip) return;
+    Haptics.selectionAsync();
+    if (by && !reducedMotion) {
+      offset.value = Math.sign(by) * 14;
+      offset.value = withTiming(0, { duration: 190 });
+    }
+    setPickedDay({ tripId: heroTrip.id, date });
+  }, [dayIndex, tripDays, heroTrip, offset, reducedMotion]);
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponderCapture: (_, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > 2 * Math.abs(g.dy),
+    onPanResponderRelease: (_, g) => { if (Math.abs(g.dx) > 40) changeDay(g.dx < 0 ? 1 : -1); },
+  }), [changeDay]);
   const hasTime = (ev: TravelEvent) => !!ev.time && !/^tb[acd]$/i.test(ev.time);
-  const dayLabel = heroDay.date ? parseTripDate(heroDay.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "";
-  const dayIn = heroDay.date ? daysUntil(heroDay.date) : 0;
+  const dayLabel = shownDate ? parseTripDate(shownDate).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) : "";
   const eventTitle = (ev: TravelEvent) => {
     const t = normaliseTitle(ev.title, ev.type, ev.transferType);
     return ev.type === "hotel" ? t.split(" – ")[0] : t;
   };
-  // The headline reads as words; a leading flight number moves into the line underneath
-  const nextHeadline = useMemo(() => {
-    if (!nextEvent) return { title: "", sub: "" };
-    const title = eventTitle(nextEvent);
-    const place = nextEvent.location ? tidyLocation(nextEvent.location) : "";
-    const m = title.match(/^([A-Z0-9]{2}\s?\d{1,4})\s+[–-]\s+(.+)$/);
-    const flightNo = nextEvent.flightNum || m?.[1] || "";
-    return {
-      title: m ? m[2] : title,
-      sub: [flightNo && !place.includes(flightNo) ? flightNo : "", place].filter(Boolean).join(", "),
-    };
-  }, [nextEvent]);
-  // The airline's own mark on a flight; imported flights can carry the number only in the title
-  const nextLogo = nextEvent?.type === "flight"
-    ? airlineLogo((nextEvent.flightNum || nextEvent.title).match(/\b([A-Z0-9]{2})[\s-]?\d{1,4}\b/)?.[1])
-    : null;
-  const NextIcon = nextEvent ? categoryIcon(nextEvent.type, nextEvent.transferType) : CalendarDots;
-
   // Latest photos — diversify across uploaders, then fill chronologically
   const hiddenPhotos = useHiddenPhotos();
   const latestPhotos = useMemo(() => {
@@ -567,7 +710,6 @@ export default function HomeScreen() {
     return picks;
   }, [heroTrip, hiddenPhotos]);
 
-  const fmtDay = shortDay;
   const { width: screenW } = useWindowDimensions();
   // One size in every section; a bit under half the screen, so a third trip peeks in and shows the row swipes
   const tripCardSize = Math.floor(((screenW - S.md * 2 - S.sm2) / 2) * 0.86);
@@ -580,7 +722,7 @@ export default function HomeScreen() {
     if (y >= 0) return { transform: [{ translateY: 0 }, { scale: 1 }] };
     return { transform: [{ translateY: y / 2 }, { scale: 1 - y / heroH }] };
   });
-  const factLine = tripFactLine;
+
 
   // Ground the photo fades into: the page colour, thinner in light mode so the photo keeps
   // showing through instead of washing out to white.
@@ -592,17 +734,17 @@ export default function HomeScreen() {
     // Today and Photos are already tabs; sharing the trip isn't anywhere else on Home
     {
       label: "Share", Icon: Export, symbol: "square.and.arrow.up" as const,
-      go: () => shareTrip(heroTrip.name, `${process.env.EXPO_PUBLIC_APP_URL ?? "https://dalefy.vercel.app"}/shared/${heroTrip.id}`),
+      go: () => shareTrip(heroTrip.name, publicTripLink(heroTrip.id)),
     },
   ] : [];
 
   return (
     <View style={styles.safe}>
-      {photoPage && heroTrip && <PhotoBackdrop dark={themeDark} uri={heroTrip.image} />}
+      {photoPage && heroTrip && <PhotoBackdrop dark={themeDark} uri={heroTrip.image} shade={photoShade} />}
       <ScrollViewMarker style={{ flex: 1 }} scrollEdgeEffects={{ top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" }}>
       <Animated.ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scroll, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + S.xs }]}
+        contentContainerStyle={[styles.scroll, { paddingBottom: TAB_BAR_HEIGHT + insets.bottom + S.xl }]}
         keyboardShouldPersistTaps="handled"
         bounces={true}
         onScroll={onScroll}
@@ -629,19 +771,18 @@ export default function HomeScreen() {
             <Pressable
               onPress={() => { Haptics.selectionAsync(); router.push(`/trip/${heroTrip.id}`); }}
               accessibilityRole="button"
-              accessibilityLabel={`${heroTrip.name}. ${factLine(heroTrip)}`}
+              accessibilityHint="Opens the full itinerary"
             >
-              <View style={[styles.hero, { height: HERO_H + insets.top }]}>
+              <View style={[styles.hero, { minHeight: HERO_H + insets.top + 20, paddingTop: insets.top + 64 }]}>
                 {/* The photo melts into the blurred copy of itself behind the page */}
                 <Animated.View style={[StyleSheet.absoluteFill, heroStretch]}>
                   <CachedImage uri={heroTrip.image} style={StyleSheet.absoluteFill} accessible={false} />
-                  <PhotoDissolve dark={themeDark} uri={heroTrip.image} scrollY={scrollY} />
+                  <PhotoDissolve dark={themeDark} uri={heroTrip.image} scrollY={scrollY} shade={photoShade} fadeLocations={HOME_PHOTO_FADE} />
                 </Animated.View>
                 <View style={styles.heroBody}>
-                  {heroTrip.destination ? <Text style={[styles.heroDest, styles.heroShadow]} numberOfLines={1}>{heroTrip.destination}</Text> : null}
+                  {heroTrip.destination ? <Text style={[styles.heroDest, styles.heroShadow]}>{heroTrip.destination}</Text> : null}
                   <Text style={[styles.heroName, styles.heroShadow]} numberOfLines={2}>{heroTrip.name}</Text>
-                  <Text style={[styles.heroFact, styles.heroShadow]} numberOfLines={1}>{factLine(heroTrip)}</Text>
-                  <Text style={[styles.heroDates, styles.heroShadow]}>{fmtDay(heroTrip.start)} – {fmtDay(heroTrip.end)}</Text>
+                  <TripConditions key={heroTrip.id} trip={heroTrip} now={now} offline={offline} styles={styles} />
                 </View>
               </View>
             </Pressable>
@@ -682,122 +823,85 @@ export default function HomeScreen() {
 
             {notJoined.length > 0 && <ListedTrips rows={notJoined} C={C} />}
 
-            {/* ── Next up, then the rest of that day ── */}
-            <FadeIn delay={0}>
-              {!nextEvent ? (
-                <View style={styles.card}>
-                  <Text style={styles.cardTitle} accessibilityRole="header">Itinerary</Text>
-                  <View style={{ marginTop: S.sm }}>
-                    <EmptyNote
-                      palette={C}
-                      icon={<CalendarDots size={22} color={C.tealText} weight="duotone" />}
-                      title="Plans are on the way"
-                      message="Your organiser is still adding to the itinerary. It appears here as soon as they do."
-                    />
+            {choosingDay && tripDays.length > 1 && (
+              <DayPicker dates={tripDays} index={dayIndex} C={C} dark={isDark}
+                close={() => setChoosingDay(false)} select={changeDay} />
+            )}
+            <View style={styles.agenda} {...swipe.panHandlers}>
+              <View style={styles.agendaHeader}>
+                {tripDays.length > 1 && (
+                  <Pressable disabled={dayIndex <= 0} accessibilityRole="button" accessibilityLabel="Previous day" onPress={() => changeDay(-1)}
+                    hitSlop={4} style={({ pressed }) => [styles.dayArrow, { opacity: dayIndex <= 0 ? 0.35 : pressed ? 0.6 : 1 }]}>
+                    <CaretLeft size={18} weight="bold" color={C.textPrimary} />
+                  </Pressable>
+                )}
+                <Pressable style={styles.agendaDate} accessibilityRole="button" accessibilityHint="Choose a day" onPress={() => tripDays.length > 1 ? setChoosingDay(true) : router.push(`/trip/${heroTrip.id}`)}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                  <Text style={styles.agendaLabel}>{dayIndex >= 0 ? `Day ${dayIndex + 1} of ${tripDays.length}` : "Your itinerary"}</Text>
+                    {tripDays.length > 1 && <CaretDown size={12} color={C.textSecondary} weight="bold" />}
                   </View>
-                </View>
-              ) : (
-                <>
-                  <Pressable
-                    onPress={() => { Haptics.selectionAsync(); router.push(`/trip/event?tripId=${heroTrip.id}&eventId=${nextEvent.id}`); }}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Next up, ${dayLabel}${hasTime(nextEvent) ? ` at ${nextEvent.time}` : ""}, ${eventTitle(nextEvent)}`}
-                    style={({ pressed }) => [styles.card, styles.nextUp, { opacity: pressed ? 0.7 : 1 }]}
-                  >
-                    <View style={styles.nextMeta}>
-                      {/* eslint-disable-next-line react-hooks/static-components -- NextIcon is an existing icon from categoryIcon's module-level lookup or CalendarDots, not a component created in render */}
-                      <NextIcon size={15} color={categoryTone(nextEvent.type, C).fg} weight="fill" />
-                      {/* What and when; the trip countdown already sits in the hero above */}
-                      <Text style={[styles.nextLabel, { color: categoryTone(nextEvent.type, C).fg }]}>
-                        {nextEvent.type.charAt(0).toUpperCase() + nextEvent.type.slice(1)}, {dayIn <= 0 ? "today" : dayIn === 1 ? "tomorrow" : dayLabel}
-                      </Text>
-                      {hasTime(nextEvent) ? <Text style={styles.nextCountdown}>{nextEvent.time}</Text> : null}
-                    </View>
-                    <View style={styles.nextBody}>
-                      <View style={styles.nextText}>
-                        <Text style={styles.nextTitle} numberOfLines={2}>{nextHeadline.title}</Text>
-                        {nextHeadline.sub ? <Text style={styles.nextSub} numberOfLines={2}>{nextHeadline.sub}</Text> : null}
+                  {dayLabel ? <Text style={styles.agendaTitle}>{dayLabel}</Text> : null}
+                </Pressable>
+                {tripDays.length > 1 && (
+                  <Pressable disabled={dayIndex >= tripDays.length - 1} accessibilityRole="button" accessibilityLabel="Next day" onPress={() => changeDay(1)}
+                    hitSlop={4} style={({ pressed }) => [styles.dayArrow, { opacity: dayIndex >= tripDays.length - 1 ? 0.35 : pressed ? 0.6 : 1 }]}>
+                    <CaretRight size={18} weight="bold" color={C.textPrimary} />
+                  </Pressable>
+                )}
+              </View>
+              <Animated.View style={dayMotion}>
+              {plans.slice(0, 3).map((ev, i) => {
+                const openEvent = () => router.push(`/trip/event?tripId=${heroTrip.id}&eventId=${ev.id}`);
+                if (ev.type === "flight") return (
+                  <View key={ev.id} style={styles.flightWrap}>
+                    <FlightCard ev={ev} title={eventTitle(ev)} C={C} underDate onPress={openEvent} />
+                  </View>
+                );
+                const location = rowSub(ev);
+                const title = rowTitle(eventTitle(ev), location);
+                const [venue, ...area] = location.split(", ");
+                const detail = venue && title.toLowerCase().endsWith(` at ${venue.toLowerCase()}`) ? area.join(", ") : location;
+                return (
+                  <Pressable key={ev.id} accessibilityRole="button" onPress={openEvent}
+                    style={({ pressed }) => [styles.evRow, i > 0 && plans[i - 1].type !== "flight" && styles.evRowBorder, pressed && { opacity: 0.6 }]}>
+                    <CategoryDot palette={C} type={ev.type} transferType={ev.transferType} size={36} />
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: "row", alignItems: "baseline", gap: S.xs }}>
+                        <Text style={[styles.evTitle, { flex: 1 }]}>{title}</Text>
+                        <Text style={styles.evTime}>{hasTime(ev) ? ev.time : "TBC"}</Text>
                       </View>
-                      {nextLogo ? <Image source={nextLogo} accessible={false} style={styles.nextLogo} resizeMode="cover" /> : null}
-                      <CaretRight size={14} color={C.textTertiary} weight="regular" />
+                      {detail ? <Text style={styles.evSub}>{detail}</Text> : null}
                     </View>
                   </Pressable>
+                );
+              })}
+              {!plans.length && <Text style={styles.evSub}>No events scheduled.</Text>}
+              </Animated.View>
+              <Pressable style={styles.agendaLink} accessibilityRole="button" onPress={() => router.push(`/trip/${heroTrip.id}?date=${shownDate}`)}>
+                <Text style={styles.cardLink}>View full itinerary</Text>
+                <CaretRight size={14} color={C.tealText} />
+              </Pressable>
+            </View>
 
-                  <View style={styles.card}>
-                    {restEvents.length > 0 && (
-                      <View style={styles.cardHeader}>
-                        <Text style={styles.cardTitle} accessibilityRole="header">Then on {dayLabel}</Text>
-                        {restEvents.some(ev => !hasTime(ev)) ? <Text style={styles.cardMeta}>{restEvents.every(ev => !hasTime(ev)) ? "Times TBC" : "Some times TBC"}</Text> : null}
-                      </View>
-                    )}
-                    {restEvents.map((ev, i) => (
-                      <Pressable
-                        key={ev.id}
-                        onPress={() => { Haptics.selectionAsync(); router.push(`/trip/event?tripId=${heroTrip.id}&eventId=${ev.id}`); }}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${eventTitle(ev)}${hasTime(ev) ? `, ${ev.time}` : ""}`}
-                        style={({ pressed }) => [styles.evRow, i > 0 && styles.evRowBorder, { opacity: pressed ? 0.6 : 1 }]}
-                      >
-                        <CategoryDot palette={C} type={ev.type} transferType={ev.transferType} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.evTitle} numberOfLines={1}>{rowTitle(eventTitle(ev), rowSub(ev))}</Text>
-                          {rowSub(ev) ? <Text style={styles.evSub} numberOfLines={1}>{rowSub(ev)}</Text> : null}
-                        </View>
-                        {hasTime(ev) ? <Text style={styles.evTime}>{ev.time}</Text> : null}
-                        <CaretRight size={14} color={C.textTertiary} weight="regular" />
-                      </Pressable>
-                    ))}
-                    {/* Jump to any day of the trip; the day shown above is picked out */}
-                    {tripDays.length > 1 ? (
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        style={[styles.dayStrip, restEvents.length === 0 && { borderTopWidth: 0 }]}
-                        contentContainerStyle={styles.dayStripContent}
-                      >
-                        {tripDays.map(d => {
-                          const current = d.date === heroDay.date;
-                          const DayIcon = d.ev ? categoryIcon(d.ev.type, d.ev.transferType) : null;
-                          return (
-                            <ScalePress
-                              key={d.date}
-                              activeScale={0.94}
-                              onPress={() => { Haptics.selectionAsync(); router.push(`/trip/${heroTrip.id}?date=${d.date}`); }}
-                              accessibilityRole="button"
-                              accessibilityLabel={`${parseTripDate(d.date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${d.ev ? `, ${eventTitle(d.ev)}` : ", nothing planned"}`}
-                              style={[styles.dayChip, current && styles.dayChipCurrent]}
-                            >
-                              <Text style={[styles.dayChipWeekday, current && { color: C.tealText }]}>{d.weekday}</Text>
-                              <Text style={[styles.dayChipNum, current && { color: C.tealText }]}>{d.day}</Text>
-                              {DayIcon ? (
-                                <DayIcon size={14} color={categoryTone(d.ev!.type, C).fg} weight="fill" />
-                              ) : (
-                                <View style={styles.dayChipEmpty} />
-                              )}
-                            </ScalePress>
-                          );
-                        })}
-                      </ScrollView>
-                    ) : (
-                      <Pressable
-                        onPress={() => { router.push(`/trip/${heroTrip.id}`); }}
-                        accessibilityRole="button"
-                        style={({ pressed }) => [styles.cardFooter, restEvents.length === 0 && { borderTopWidth: 0, paddingTop: 0 }, { opacity: pressed ? 0.6 : 1 }]}
-                      >
-                        <Text style={styles.cardLink}>Open itinerary</Text>
-                      </Pressable>
-                    )}
+            {!!heroTrip.travelers?.length && (
+              <Pressable style={styles.people} onPress={() => router.push({ pathname: "/trip/people", params: { tripId: heroTrip.id } })} accessibilityRole="button">
+                <Text style={[styles.cardTitle, { paddingHorizontal: 0, flex: 1 }]}>Who's going</Text>
+                {[...heroTrip.travelers].sort((a,b) => Number(!!b.avatar) - Number(!!a.avatar)).slice(0, 4).map(t => (
+                  <View key={t.id} style={{ marginLeft: -7 }}>
+                    <Avatar size={30} uri={t.avatar} initials={t.initials} ringColor={C.bg} />
                   </View>
-                </>
-              )}
-            </FadeIn>
+                ))}
+                <Text style={[styles.evSub, { marginHorizontal: 8 }]}>{heroTrip.travelers.length} {heroTrip.travelers.length === 1 ? "traveller" : "travellers"}</Text>
+                <CaretRight size={14} color={C.textSecondary} />
+              </Pressable>
+            )}
 
             {/* ── Photos: hidden before the trip starts unless someone already added some ── */}
             {(latestPhotos.length > 0 || daysUntil(heroTrip.start) <= 0) && (
             <FadeIn delay={0}>
               <View style={styles.card}>
                 <View style={styles.cardHeader}>
-                  <Text style={styles.cardTitle} accessibilityRole="header">Photos</Text>
+                  <Text style={styles.cardTitle} accessibilityRole="header">Trip photos</Text>
                   {latestPhotos.length > 0 && (
                     <Pressable
                       onPress={() => { Haptics.selectionAsync(); router.push("/(tabs)/media"); }}
@@ -870,7 +974,7 @@ export default function HomeScreen() {
             <View style={styles.section}>
               <Text style={styles.groupHeader} accessibilityRole="header">{g.title}</Text>
               <ScrollView horizontal scrollEnabled={g.list.length > 2} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tripCards}>
-                {g.list.map(trip => <TripCard key={trip.id} trip={trip} styles={styles} size={tripCardSize} />)}
+                {g.list.map(trip => <TripCard key={trip.id} trip={trip} styles={styles} wide={g.list.length === 1} size={g.list.length === 1 ? screenW - S.lg * 2 : tripCardSize} />)}
               </ScrollView>
             </View>
           </FadeIn>
@@ -888,6 +992,15 @@ export default function HomeScreen() {
         )}
       </Animated.ScrollView>
       </ScrollViewMarker>
+      {Platform.OS === "ios" && (
+        <LinearGradient
+          pointerEvents="none"
+          accessible={false}
+          colors={[`${themeC.bg}00`, `${themeC.bg}E0`]}
+          locations={[0.15, 1]}
+          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: TAB_BAR_HEIGHT + insets.bottom }}
+        />
+      )}
     </View>
   );
 }
@@ -897,32 +1010,35 @@ function makeStyles(C: ThemeColors, isDark: boolean, lightOnPhoto = false) {
     safe:   { flex: 1, backgroundColor: C.bg },
     scroll: {},
 
-    section: { marginTop: S.xl },
+    section: { marginTop: S.lg },
 
     // ── Cover ──
     hero: { justifyContent: "flex-end" },
-    heroBody: { paddingHorizontal: S.lg, paddingBottom: S.sm, gap: 3, alignItems: "center" },
+    heroBody: { paddingHorizontal: S.lg, paddingBottom: S.sm2, gap: 4, alignItems: "center" },
     // White over the photo in dark mode; on the light frost the title is plain dark text
     heroShadow: lightOnPhoto ? {} : {
       textShadowColor: "rgba(0,0,0,0.6)",
       textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 6,
     },
+    conditions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", alignItems: "center", gap: 5 },
+    conditionsText: { fontSize: T.sm, color: lightOnPhoto ? C.textPrimary : "#fff", fontWeight: T.medium, fontVariant: ["tabular-nums"] },
+    people: { marginHorizontal: S.lg, flexDirection: "row", alignItems: "center", minHeight: 54, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
     heroDest: {
-      fontSize: T.sm, fontWeight: T.bold, color: lightOnPhoto ? C.textSecondary : "rgba(255,255,255,0.9)",
-      textTransform: "uppercase", letterSpacing: 0.6, textAlign: "center",
+      fontSize: T.xs, lineHeight: 16, fontWeight: T.semibold,
+      textTransform: "uppercase", letterSpacing: 1.2, textAlign: "center",
+      color: lightOnPhoto ? C.textPrimary : "#fff",
     },
     heroName: {
-      fontSize: 30, lineHeight: 34, fontWeight: T.bold, color: lightOnPhoto ? C.textPrimary : "#fff", letterSpacing: -0.4, textAlign: "center",
+      fontSize: T["4xl"], lineHeight: 36, fontWeight: T.bold, color: lightOnPhoto ? C.textPrimary : "#fff", letterSpacing: -0.8, textAlign: "center",
     },
-    heroFact: { fontSize: T.base, fontWeight: T.semibold, color: isDark ? "rgba(255,255,255,0.92)" : C.textPrimary, marginTop: 2, textAlign: "center" },
-    heroDates: { fontSize: T.sm, color: isDark ? "rgba(255,255,255,0.72)" : C.textSecondary, textAlign: "center" },
+    itineraryDates: { fontSize: T.sm, fontWeight: T.medium, color: C.tealText },
 
     // ── Actions ──
     actions: {
-      flexDirection: "row", justifyContent: "center", gap: S.xl,
-      paddingHorizontal: S.lg, paddingTop: S.sm, paddingBottom: S.md,
+      flexDirection: "row", justifyContent: "space-between",
+      marginHorizontal: S.lg, paddingTop: 4,
     },
-    action: { alignItems: "center", gap: S.xs2, minWidth: 64 },
+    action: { flex: 1, alignItems: "center", gap: S.xs, minHeight: 72 },
     actionCircle: {
       width: 48, height: 48, borderRadius: 24,
       backgroundColor: isDark ? "rgba(255,255,255,0.16)" : C.card,
@@ -930,56 +1046,49 @@ function makeStyles(C: ThemeColors, isDark: boolean, lightOnPhoto = false) {
       ...shadow("subtle", isDark),
     },
     actionGlass: { backgroundColor: "transparent", overflow: "hidden", shadowOpacity: 0, elevation: 0 },
-    actionLabel: { fontSize: T.xs, fontWeight: T.medium, color: C.textPrimary },
+    actionLabel: { fontSize: T.sm, fontWeight: T.medium, color: C.textPrimary },
 
     // ── Inset cards ──
     // Boxless: sections sit on the page under a small grey label, rows split by hairlines
-    card: { marginTop: S.xl },
+    card: { marginTop: S.md },
     cardHeader: {
       flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-      paddingHorizontal: S.md, paddingBottom: S.xs,
+      paddingHorizontal: S.lg, paddingBottom: S.sm,
     },
     cardTitle: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2 },
     cardMeta: { fontSize: T.sm, color: C.textTertiary },
     cardFooter: { paddingHorizontal: S.md, paddingVertical: S.sm2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
     cardLink: { fontSize: T.sm, fontWeight: T.semibold, color: C.tealText },
-    dayStrip: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
-    dayStripContent: { paddingHorizontal: S.md, paddingVertical: S.sm2, gap: S.xs },
-    dayChip: {
-      width: 54, paddingVertical: S.xs2, borderRadius: R.lg, alignItems: "center", gap: 2,
-      backgroundColor: C.elevated, borderWidth: 1.5, borderColor: "transparent",
-    },
-    dayChipCurrent: { borderColor: C.teal, backgroundColor: C.tealDim },
-    dayChipWeekday: { fontSize: T.xs, fontWeight: T.medium, color: C.textSecondary },
-    dayChipNum: { fontSize: T.xl, fontWeight: T.semibold, color: C.textPrimary, fontVariant: ["tabular-nums"], marginBottom: 2 },
-    dayChipEmpty: { width: 14, height: 14 },
+    sectionLink: { flexDirection: "row", alignItems: "center", gap: S["2xs"], minHeight: 44, marginVertical: -S.sm },
+    agenda: { marginHorizontal: S.lg, marginTop: S.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+    agendaHeader: { flexDirection: "row", alignItems: "center", paddingVertical: 14 },
+    agendaDate: { flex: 1, alignItems: "center", paddingHorizontal: S.xs, gap: 3 },
+    agendaLabel: { color: C.textSecondary, fontSize: T.xs, fontWeight: T.semibold, letterSpacing: 0.4 },
+    agendaTitle: { color: C.textPrimary, fontSize: 19, fontWeight: T.semibold, textAlign: "center", letterSpacing: -0.4 },
+    dayArrow: { width: 36, height: 36, borderRadius: 18, backgroundColor: C.borderLight, alignItems: "center", justifyContent: "center" },
+    flightWrap: { marginBottom: 4, borderRadius: R.lg, borderWidth: StyleSheet.hairlineWidth, borderColor: C.borderLight },
+    agendaLink: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, minHeight: 44, marginTop: 2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
     groupHeader: {
       fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2,
-      paddingHorizontal: S.md, marginBottom: S.xs,
+      paddingHorizontal: S.lg, marginBottom: S.xs,
     },
 
     // ── Itinerary rows ──
-    evRow: { flexDirection: "row", alignItems: "center", gap: S.sm2, paddingHorizontal: S.md, paddingVertical: S.sm, minHeight: 48 },
+    evRow: { flexDirection: "row", alignItems: "center", gap: S.sm, paddingHorizontal: S.md, paddingVertical: S.sm2, minHeight: 48 },
     evRowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
-    evTitle: { fontSize: T.md, fontWeight: T.medium, color: C.textPrimary },
-    evSub: { fontSize: T.sm, color: C.textTertiary, marginTop: 1 },
-    evTime: { fontSize: T.sm, fontWeight: T.medium, color: C.tealText, fontVariant: ["tabular-nums"] },
+    evTitle: { fontSize: T.md, fontWeight: T.semibold, color: C.textPrimary },
+    evSub: { fontSize: T.sm, color: C.textSecondary, marginTop: 3 },
+    evTime: { fontSize: T.base, fontWeight: T.semibold, color: C.tealText, fontVariant: ["tabular-nums"] },
 
-    // ── Next up ──
-    nextUp: { paddingHorizontal: S.md, gap: S.xs },
-    nextMeta: { flexDirection: "row", alignItems: "center", gap: S.xs },
-    nextBody: { flexDirection: "row", alignItems: "center", gap: S.sm2 },
-    nextText: { flex: 1, minWidth: 0, gap: S.xs },
-    nextLogo: { width: 40, height: 40, borderRadius: 20, backgroundColor: "#fff" },
-    nextLabel: { flex: 1, fontSize: T.sm, fontWeight: T.semibold, color: C.textSecondary },
-    nextCountdown: { fontSize: T.sm, fontWeight: T.semibold, color: C.textPrimary, fontVariant: ["tabular-nums"] },
-    nextTitle: { fontSize: 24, lineHeight: 29, fontWeight: T.bold, color: C.textPrimary, letterSpacing: -0.3 },
-    nextSub: { fontSize: T.base, color: C.textSecondary, lineHeight: 21 },
 
     // ── Trip cards ──
-    tripCards: { gap: S.sm2, paddingHorizontal: S.md },
+    tripCards: { gap: S.sm2, paddingHorizontal: S.lg },
     tripCard: { gap: S.xs },
     tripArt: { borderRadius: R.sm, overflow: "hidden", backgroundColor: C.elevated },
+    wideTrip: { minHeight: 158, justifyContent: "flex-end", borderRadius: R.lg, paddingTop: 44 },
+    tripCaption: { paddingHorizontal: S.md, paddingTop: 54, paddingBottom: S.md, gap: 4 },
+    wideTripName: { fontSize: T.xl, fontWeight: T.bold, letterSpacing: -0.4, color: "#fff" },
+    wideTripDates: { fontSize: T.sm, fontWeight: T.medium, color: "rgba(255,255,255,0.9)" },
     tripCardBody: { gap: 1 },
     tripCardName: { fontSize: T.sm, fontWeight: T.semibold, color: C.textPrimary, lineHeight: 17 },
     tripCardSub: { fontSize: T.xs, color: C.textSecondary },
@@ -990,9 +1099,9 @@ function makeStyles(C: ThemeColors, isDark: boolean, lightOnPhoto = false) {
       backgroundColor: "rgba(0,0,0,0.62)",
     },
     tripChipText: { fontSize: T.xs, fontWeight: T.semibold, color: "#fff" },
-    photoStrip: { gap: S.sm2, paddingHorizontal: S.md, paddingBottom: S.md },
+    photoStrip: { gap: S.sm, paddingHorizontal: S.lg, paddingBottom: S.md },
     latestPhoto: {
-      width: 104, height: 138, borderRadius: R.sm,
+      width: 132, height: 164, borderRadius: R.md,
       backgroundColor: C.elevated,
     },
     addPhotoTile: {
@@ -1005,7 +1114,7 @@ function makeStyles(C: ThemeColors, isDark: boolean, lightOnPhoto = false) {
       flexDirection: "row", alignItems: "center", gap: S["2xs"], marginTop: S.xs2,
     },
     photoCaptionText: {
-      fontSize: T.xs, color: C.textTertiary, maxWidth: 100,
+      fontSize: T.xs, color: C.textTertiary, maxWidth: 112,
     },
 
     // ── Offline banner ──

@@ -15,6 +15,9 @@ import { usePreferences } from "@/context/PreferencesContext";
 import { useLinkedTravelerId } from "@/hooks/useLinkedTravelerId";
 import { T, R, S, type ThemeColors } from "@/constants/theme";
 import { DaleEventCard, Ground } from "@/components/DaleEventCard";
+import { CachedImage } from "@/components/CachedImage";
+import { LinearGradient } from "expo-linear-gradient";
+import * as WebBrowser from "expo-web-browser";
 import { BlurView } from "expo-blur";
 import { StreamedText, TypingDots } from "@/components/DaleChat";
 import { IconCircleButton } from "@/components/ui/IconCircleButton";
@@ -175,7 +178,7 @@ export default function AskScreen() {
 
   const headerOptions = {
     headerShown: true,
-    title: "Dale",
+    title: "Ask Dale",
     headerBackTitle: " ",
     headerBackButtonDisplayMode: "minimal" as const,
     headerTransparent: Platform.OS === "ios",
@@ -222,17 +225,23 @@ export default function AskScreen() {
         >
           {turns.length === 0 ? (
             <FadeIn style={styles.hello}>
-              {/* Dale's mark, in the agency's accent */}
-              <View style={[styles.mark, { backgroundColor: C.teal }]}>
-                <ChatsTeardrop size={24} color={C.onAccent} weight="fill" />
+              <View style={styles.cover}>
+                {photoPage && <CachedImage uri={trip.image} style={StyleSheet.absoluteFill} accessible={false} />}
+                <LinearGradient colors={["transparent", "rgba(0,0,0,0.82)"]} style={StyleSheet.absoluteFill} />
+                <Text style={styles.coverName}>{trip.name}</Text>
               </View>
-              <Text style={styles.helloTitle}>{firstName ? `Hi ${firstName}, I'm Dale` : "Hi, I'm Dale"}</Text>
-              <Text style={styles.helloSub}>Ask me anything about {trip.name}. I answer from your itinerary and your organiser's notes.</Text>
+              <Text style={styles.helloTitle}>{firstName ? `Hi ${firstName}, how can I help?` : "How can I help?"}</Text>
+              <Text style={styles.helloSub}>I can answer questions using your itinerary and your organiser’s notes.</Text>
               {!consented && (
                 <View style={styles.consent}>
+                  <Text accessibilityRole="header" style={styles.privacyTitle}>Before you start</Text>
                   <Text style={styles.consentText}>
-                    To answer, Dale sends your questions and this trip's details, including names on the trip, to Anthropic's Claude AI. They aren't used to train it. You can read more in the privacy policy.
+                    Dale sends your questions and trip details, including travellers’ names, to Anthropic’s Claude AI to answer you.
                   </Text>
+                  <Text style={styles.consentText}>Anthropic doesn’t use this information to train Claude.</Text>
+                  <Pressable accessibilityRole="link" onPress={() => WebBrowser.openBrowserAsync("https://dalefy.app/privacy.html")} style={styles.policy}>
+                    <Text style={styles.retry}>Privacy policy</Text>
+                  </Pressable>
                   <Pressable
                     onPress={() => { Haptics.selectionAsync(); setPref("daleConsent", true); }}
                     accessibilityRole="button"
@@ -248,23 +257,20 @@ export default function AskScreen() {
               {/* What to ask, built from what this trip actually has */}
               {consented && starters.length > 0 ? (
                 <View style={styles.starterList}>
-                  <Text style={styles.starterHeading}>Try asking</Text>
-                  {starters.map(q => (
+                  <View style={styles.questions}>
+                  {starters.map((q, index) => (
                     <Pressable
                       key={q.ask}
                       onPress={() => send(q.ask)}
                       accessibilityRole="button"
                       accessibilityLabel={q.ask}
-                      style={({ pressed }) => [styles.starterRow, { opacity: pressed ? 0.7 : 1 }]}
+                      style={({ pressed }) => [styles.starterRow, index > 0 && styles.questionDivider, { opacity: pressed ? 0.7 : 1 }]}
                     >
-                      <Ground glass={cardGlass} C={C} />
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={styles.starterTitle} numberOfLines={1}>{q.ask}</Text>
-                        <Text style={styles.starterSub} numberOfLines={1}>{q.sub.charAt(0).toUpperCase() + q.sub.slice(1)}</Text>
-                      </View>
+                      <Text style={styles.starterTitle}>{q.ask}</Text>
                       <CaretRight size={14} color={C.textTertiary} weight="regular" />
                     </Pressable>
                   ))}
+                  </View>
                 </View>
               ) : null}
             </FadeIn>
@@ -384,27 +390,30 @@ function makeStyles(C: ThemeColors) {
 
     contentEmpty: { flexGrow: 1, paddingTop: S.lg },
     hello: { gap: S.xs },
-    mark: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", marginBottom: S.xs },
-    helloTitle: { fontSize: T["2xl"], lineHeight: 30, fontWeight: T.bold, color: C.textPrimary, letterSpacing: -0.4 },
-    consent: { marginTop: S.md, alignItems: "center", gap: S.sm },
-    consentText: { fontSize: T.sm, lineHeight: 20, color: C.textSecondary },
+    cover: { minHeight: 144, justifyContent: "flex-end", padding: S.md, borderRadius: R.xl, overflow: "hidden", backgroundColor: C.tealDim, marginBottom: S.md },
+    coverName: { fontSize: T.xl, fontWeight: T.bold, color: "#fff", letterSpacing: -0.4 },
+    helloTitle: { fontSize: 25, lineHeight: 31, fontWeight: T.bold, color: C.textPrimary, letterSpacing: -0.6 },
+    consent: { marginTop: S.md, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.border, paddingTop: S.lg, gap: S.xs },
+    privacyTitle: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary },
+    policy: { minHeight: 44, alignSelf: "flex-start", justifyContent: "center", marginBottom: S.xs },
+    consentText: { fontSize: T.base, lineHeight: 22, color: C.textSecondary },
     consentButton: { minHeight: 48, paddingHorizontal: S.xl, borderRadius: R.lg, alignItems: "center", justifyContent: "center", alignSelf: "stretch" },
     consentButtonText: { fontSize: T.md, fontWeight: T.semibold },
-    consentNotNow: { fontSize: T.base, fontWeight: T.medium, color: C.textSecondary },
+    consentNotNow: { textAlign: "center", fontSize: T.base, fontWeight: T.medium, color: C.textSecondary },
     helloSub: { fontSize: T.base, lineHeight: 21, color: C.textSecondary },
     sub: { fontSize: T.base, color: C.textSecondary, lineHeight: 21 },
 
-    starterList: { marginTop: S.lg, gap: S.xs },
-    starterHeading: { fontSize: T.sm, fontWeight: T.semibold, color: C.textSecondary, marginBottom: S["2xs"] },
-    // Glass, like the event cards; the edge comes with it
-    starterRow: { flexDirection: "row", alignItems: "center", gap: S.sm, paddingHorizontal: S.md, paddingVertical: S.sm2, borderRadius: R.lg, overflow: "hidden" },
+    starterList: { marginTop: S.sm },
+    questions: { backgroundColor: C.elevated, borderRadius: R.lg, paddingHorizontal: S.md, overflow: "hidden" },
+    questionDivider: { borderTopColor: C.border, borderTopWidth: StyleSheet.hairlineWidth },
+    starterRow: { flexDirection: "row", alignItems: "center", gap: S.sm, minHeight: 54, paddingVertical: S.sm },
     daleTag: { flexDirection: "row", alignItems: "center", gap: S.xs, marginBottom: 2 },
     daleDot: { width: 20, height: 20, borderRadius: 10, alignItems: "center", justifyContent: "center" },
     daleName: { fontSize: T.sm, fontWeight: T.semibold, color: C.textSecondary },
     followUps: { flexDirection: "row", flexWrap: "wrap", gap: S.xs, marginTop: S.sm },
     followUp: { paddingHorizontal: S.sm2, paddingVertical: S.xs + 2, borderRadius: R.lg, overflow: "hidden" },
     followUpText: { fontSize: T.sm, fontWeight: T.medium, color: C.textPrimary },
-    starterTitle: { fontSize: T.base, fontWeight: T.semibold, color: C.textPrimary },
+    starterTitle: { flex: 1, lineHeight: 22, fontSize: T.base, fontWeight: T.medium, color: C.textPrimary },
     starterSub: { fontSize: T.sm, color: C.textSecondary, marginTop: 2 },
 
     userBubble: {

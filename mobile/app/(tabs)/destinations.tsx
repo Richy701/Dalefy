@@ -757,14 +757,15 @@ export default function TodayScreen() {
                         <EventIcon ev={ev} size={32} />
                       </Pressable>
                       <View style={{ flex: 1 }}>
-                        <Text style={[ps.rowTitle, { color: C.textPrimary }]} numberOfLines={2}>
-                          {normaliseTitle(ev.title, ev.type, ev.transferType)}
-                        </Text>
-                        <Text style={[ps.rowSub, { color: C.textSecondary }]} numberOfLines={1}>
-                          <Text style={{ color: unscheduled ? C.textSecondary : C.tealText, fontWeight: T.semibold }}>{unscheduled ? "Time to be confirmed" : ev.time}</Text>
-                          {km != null ? `, ${formatDistance(km)}` : ""}
-                          {placeLine(ev) ? `, ${placeLine(ev)}` : ""}
-                        </Text>
+                        <View style={{ flexDirection: "row", alignItems: "baseline", gap: S.sm }}>
+                          <Text style={[ps.rowTitle, { flex: 1, color: C.textPrimary }]}>{normaliseTitle(ev.title, ev.type, ev.transferType)}</Text>
+                          {!unscheduled && <Text style={{ color: C.tealText, fontWeight: T.semibold, fontVariant: ["tabular-nums"] }}>{ev.time}</Text>}
+                        </View>
+                        {unscheduled || km != null || placeLine(ev) ? (
+                          <Text style={[ps.rowSub, { color: C.textSecondary }]}>
+                            {[unscheduled && "Time to be confirmed", placeLine(ev), km != null && formatDistance(km)].filter(Boolean).join(" · ")}
+                          </Text>
+                        ) : null}
                       </View>
                       <CaretRight size={14} color={C.textTertiary} weight="regular" />
                     </View>

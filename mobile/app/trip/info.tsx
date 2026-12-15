@@ -9,7 +9,7 @@ import ContextMenu from "@/components/ContextMenu";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter, Stack } from "expo-router";
 import {
-  CaretRight, Calendar, Clock, Check, Phone,
+  CaretRight, Clock, Phone,
   Warning, WarningCircle, ArrowSquareOut, Paperclip, FileText,
   IdentificationCard, ShieldCheck, FirstAid, Airplane, TShirt, Users, Info, Money, Suitcase, Handshake, ListChecks, Bed, Wallet, Globe,
   type Icon,
@@ -32,12 +32,12 @@ import { isLiquidGlassAvailable } from "expo-glass-effect";
 
 const NATIVE_EDGE = Platform.OS === "ios" && isLiquidGlassAvailable();
 import type { TravelEvent } from "@/shared/types";
+import { daysUntil } from "@/shared/tripSummary";
 import { withAccommodation } from "@/shared/stays";
 
 // Phone numbers, emails and links in organiser text are tappable; long press copies
 const LinkedText = RichText;
 
-type InfoStatus = "overdue" | "urgent" | "upcoming" | "done" | null;
 
 const FACT_RE = /([A-Za-z][^.,:;()\n]{2,48}?)\s*[:(]\s*((?:£|\$|€)\s?[\d,]+(?:\.\d{2})?)/g;
 
@@ -180,7 +180,7 @@ function topicIcon(title: string, kind: TopicKind): { Icon: Icon; warn: boolean 
   if (/passport|visa|document|\bid\b/.test(t)) return { Icon: IdentificationCard, warn: false };
   if (/insurance|medical|health|vaccin/.test(t)) return { Icon: FirstAid, warn: false };
   if (/fcdo|advice|safety|security/.test(t)) return { Icon: ShieldCheck, warn: false };
-  if (/flight|airport|airline/.test(t)) return { Icon: Airplane, warn: false };
+  if (/flight|airport|airline|\bfly(?:ing)?\b/.test(t)) return { Icon: Airplane, warn: false };
   if (/dress|clothing|attire/.test(t)) return { Icon: TShirt, warn: false };
   if (/rooming|group|guest/.test(t)) return { Icon: Users, warn: false };
   if (/behaviour|behavior|etiquette|guideline|conduct|custom/.test(t)) return { Icon: Handshake, warn: false };
@@ -203,37 +203,20 @@ function sentences(text: string): string[] {
   return out.map(sn => sn.trim()).filter(Boolean);
 }
 
-function getStatus(item: TripInfo, now = new Date()): InfoStatus {
-  if (item.completed) return "done";
-  if (!item.deadline) return null;
-  const deadline = new Date(item.deadline + "T23:59:59");
-  const daysUntil = Math.ceil((deadline.getTime() - now.getTime()) / 86400000);
-  if (daysUntil < 0) return "overdue";
-  if (daysUntil <= 3) return "urgent";
-  return "upcoming";
-}
-
 function formatDeadlineShort(d: string): string {
   const date = new Date(d + "T12:00:00");
   if (isNaN(date.getTime())) return d;
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
 
-function statusConfig(status: InfoStatus, deadline: string | undefined, C: ThemeColors) {
-  const dl = deadline ? formatDeadlineShort(deadline) : "";
-  switch (status) {
-    case "overdue":
-      return { Icon: WarningCircle, label: `Overdue, was due ${dl}`, tone: statusTone("expired", C) };
-    case "urgent": {
-      const days = Math.ceil((new Date(deadline + "T23:59:59").getTime() - Date.now()) / 86400000);
-      return { Icon: Clock, label: `Due in ${days} day${days !== 1 ? "s" : ""}, ${dl}`, tone: statusTone("expiring", C) };
-    }
-    case "upcoming":
-      return { Icon: Calendar, label: `Due ${dl}`, tone: statusTone("upcoming", C) };
-    case "done":
-      return { Icon: Check, label: "Completed", tone: statusTone("done", C) };
-    default: return null;
-  }
+function statusConfig(item: TripInfo, C: ThemeColors) {
+  if (item.completed) return { label: "Completed", tone: statusTone("done", C) };
+  if (!item.deadline) return null;
+  const days = daysUntil(item.deadline);
+  const date = formatDeadlineShort(item.deadline);
+  if (days < 0) return { label: `Overdue · ${date}`, tone: statusTone("expired", C) };
+  const label = days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due ${date}`;
+  return { label, tone: statusTone(days <= 3 ? "expiring" : "upcoming", C) };
 }
 
 function hostname(url: string): string {
@@ -245,6 +228,7 @@ export default function InfoScreen() {
   const { tripId, itemId } = useLocalSearchParams<{ tripId: string; itemId?: string }>();
   const scrollRef = useRef<ScrollViewInstance>(null);
   const contentY = useRef(0);
+  const topicPositions = useRef<Record<string, number>>({});
   const jumped = useRef(false);
   const { trips } = useTrips();
   const router = useRouter();
@@ -253,7 +237,7 @@ export default function InfoScreen() {
   // Like the trip page: the trip's photo, blurred, behind everything
   const coverImage = trips.find(t => t.id === tripId)?.image;
   const photoPage = !!coverImage;
-  const C = useMemo(() => (photoPage ? photoPalette(themeC, themeDark, true) : themeC), [photoPage, themeC, themeDark]);
+  const C = useMemo(() => photoPalette(themeC, themeDark, true), [photoPage, themeC, themeDark]);
   const isDark = themeDark;
   const styles = useMemo(() => makeStyles(C, photoPage), [C, photoPage]);
 
@@ -272,6 +256,16 @@ export default function InfoScreen() {
 
   // The organiser's order, as on the web page and in the email link; deadlines show on their cards
   const ordered = infoItems;
+  const shortcuts = [
+    { label: "Contacts", Icon: Phone, item: ordered.find(item => topicKind(item.title || "") === "contacts") },
+    { label: "Documents", Icon: FileText, item: ordered.find(item => /passport|visa|document/i.test(item.title || "") || !!item.documents?.length) },
+    { label: "Stays", Icon: Bed, item: ordered.find(item => topicKind(item.title || "") === "stay") },
+  ].filter(shortcut => shortcut.item);
+  const jumpToTopic = (id: string) => {
+    const position = topicPositions.current[id];
+    if (position === undefined) return;
+    scrollRef.current?.scrollTo({ y: Math.max(0, contentY.current + position - (insets.top + 56)), animated: true });
+  };
 
   const headerOptions = (title: string) => ({
     headerShown: true,
@@ -322,8 +316,11 @@ export default function InfoScreen() {
   const renderTopic = (item: TripInfo) => {
     const kind = topicKind(item.title || "");
     const heading = item.title?.trim() || TOPIC_HEADING[kind] || "Information";
+    const headingParts = heading.split(/\s+—\s+/);
+    const headingTitle = headingParts.length === 2 ? headingParts[0] : heading;
+    const headingDetail = headingParts.length === 2 ? headingParts[1] : null;
     const { Icon: TopicIcon, warn } = topicIcon(item.title || "", kind);
-    const sc = statusConfig(getStatus(item), item.deadline, C);
+    const sc = statusConfig(item, C);
     const richDoc = currentDocument(item.body ?? "", item.bodyRich);
     const body = richDoc ? "" : item.body ?? "";
     const facts = kind === "costs" && body ? extractFacts(body) : [];
@@ -348,32 +345,35 @@ export default function InfoScreen() {
       : body;
 
     return (
-      <ContextMenu key={item.id} {...shareMenu(item)}>
-        <View
-          style={styles.topic}
-          onLayout={item.id === itemId ? e => {
-            if (jumped.current) return;
-            jumped.current = true;
-            const y = contentY.current + e.nativeEvent.layout.y - (insets.top + 56);
-            setTimeout(() => scrollRef.current?.scrollTo({ y: Math.max(0, y), animated: true }), 80);
-          } : undefined}
-        >
+      <View key={item.id} onLayout={e => {
+        topicPositions.current[item.id] = e.nativeEvent.layout.y;
+        if (item.id === itemId && !jumped.current) {
+          jumped.current = true;
+          setTimeout(() => jumpToTopic(item.id), 80);
+        }
+      }}>
+      <ContextMenu {...shareMenu(item)}>
+        <View style={styles.topic}>
           <View style={styles.topicHeader}>
             <View style={[styles.topicIcon, warn && { backgroundColor: C.amberDim }]}>
               <TopicIcon size={17} color={warn ? C.amberText : C.textPrimary} weight="fill" />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                style={styles.groupTitle}
-                accessibilityRole="header"
-                // Long-press Share and Copy, reachable from VoiceOver too
-                accessibilityActions={[{ name: "share", label: "Share" }, { name: "copy", label: "Copy text" }]}
-                onAccessibilityAction={(e) => shareMenu(item).onPress({ nativeEvent: { index: e.nativeEvent.actionName === "share" ? 0 : 1 } })}
-              >{heading}</Text>
-              {sc ? <Text style={[styles.metaText, { color: sc.tone.text }]}>{sc.label}</Text> : null}
+              <View style={styles.headingLine}>
+                <Text
+                  style={styles.groupTitle}
+                  accessibilityRole="header"
+                  // Long-press Share and Copy, reachable from VoiceOver too
+                  accessibilityActions={[{ name: "share", label: "Share" }, { name: "copy", label: "Copy text" }]}
+                  onAccessibilityAction={(e) => shareMenu(item).onPress({ nativeEvent: { index: e.nativeEvent.actionName === "share" ? 0 : 1 } })}
+                >{headingTitle}</Text>
+                {sc ? <Text style={[styles.metaText, { color: sc.tone.text }]}>{sc.label}</Text> : null}
+              </View>
+              {headingDetail ? <Text style={styles.headingDetail}>{headingDetail}</Text> : null}
             </View>
           </View>
 
+          <View style={styles.topicBody}>
           {richDoc && <View style={styles.cardText}><FormattedBody doc={richDoc} color={C.textPrimary} linkColor={C.tealText} /></View>}
 
           {receipt.length > 0 && (
@@ -447,24 +447,26 @@ export default function InfoScreen() {
                   onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); Linking.openURL(row.phones[0].href).catch(() => {}); }}
                   accessibilityRole="button"
                   accessibilityLabel={`Call ${row.name}, ${row.phones[0].value}`}
-                  style={({ pressed }) => [styles.listRow, { alignItems: "flex-start" }, i > 0 && styles.rowBorder, pressed && { backgroundColor: C.elevated }]}
+                  style={({ pressed }) => [styles.listRow, i > 0 && styles.rowBorder, pressed && { backgroundColor: C.elevated }]}
                 >
-                  <View style={styles.callIcon}>
-                    <Phone size={16} color={C.tealText} weight="fill" />
-                  </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     {/* A number with no name of its own (the topic is the name) leads with the number */}
                     {row.name !== (item.title || "Contact") ? <Text style={styles.rowTitle}>{row.name}</Text> : null}
                     <RichText text={row.phones.map(p => p.value).join(", ")} style={row.name !== (item.title || "Contact") ? styles.contactNumber : styles.contactLead} linkColor={C.tealText} selectable={false} />
                     {row.note ? <Text style={styles.rowSub}>{row.note}</Text> : null}
                   </View>
+                  <View style={styles.callIcon}>
+                    <Phone size={18} color={C.tealText} weight="fill" />
+                  </View>
                 </Pressable>
               ))}
             </View>
           )}
           {contacts && contacts.notes.length > 0 && (
-            <View style={styles.cardText}>
-              <LinkedText text={contacts.notes.join(". ") + "."} style={contacts.notes.join(" ").length > 160 ? styles.bodyText : styles.caption} linkColor={C.tealText} />
+            <View style={styles.contactNotes}>
+              {contacts.notes.flatMap(note => sentences(note)).map((paragraph, index) => (
+                <LinkedText key={index} text={paragraph} style={styles.bodyText} linkColor={C.tealText} />
+              ))}
             </View>
           )}
 
@@ -479,6 +481,7 @@ export default function InfoScreen() {
                     </View>
                   );
                 }
+                const stacked = /rooming/i.test(item.title || "") || pr.detail.length > 45 || pr.name.length > 22;
                 const phone = /^\+?[\d\s()-]{6,}$/.test(pr.detail) ? pr.detail.replace(/[^\d+]/g, "") : null;
                 return (
                   <Pressable
@@ -487,13 +490,13 @@ export default function InfoScreen() {
                     onPress={() => { if (!phone) return; Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); Linking.openURL(`tel:${phone}`); }}
                     accessibilityRole={phone ? "button" : undefined}
                     accessibilityLabel={phone ? `Call ${pr.name}, ${pr.detail}` : undefined}
-                    style={({ pressed }) => [styles.pairRow, i > 0 && styles.rowBorder, pressed && { backgroundColor: C.elevated }]}
+                    style={({ pressed }) => [styles.pairRow, stacked && styles.pairRowStacked, i > 0 && styles.rowBorder, pressed && { backgroundColor: C.elevated }]}
                   >
-                    <Text style={styles.pairLabel}>{pr.detail ? pr.name : " "}</Text>
+                    <Text style={[styles.pairLabel, stacked && styles.pairLabelStacked]}>{pr.detail ? pr.name : " "}</Text>
                     {!phone && /https?:\/\//.test(pr.detail || pr.name) ? (
-                      <LinkedText text={pr.detail || pr.name} style={styles.pairValue} linkColor={C.tealText} />
+                      <LinkedText text={pr.detail || pr.name} style={[styles.pairValue, stacked && styles.pairValueStacked]} linkColor={C.tealText} />
                     ) : (
-                      <Text style={[styles.pairValue, phone && { color: C.tealText }]} selectable={!phone}>{pr.detail || pr.name}</Text>
+                      <Text style={[styles.pairValue, stacked && styles.pairValueStacked, phone && { color: C.tealText }]} selectable={!phone}>{/rooming/i.test(item.title || "") ? (pr.detail || pr.name).replace(/,\s*/g, ",\n") : pr.detail || pr.name}</Text>
                     )}
                   </Pressable>
                 );
@@ -579,14 +582,16 @@ export default function InfoScreen() {
           )}
 
           {item.source ? <Text style={[styles.sourceText, styles.cardText]}>From {item.source}</Text> : null}
+          </View>
         </View>
       </ContextMenu>
+      </View>
     );
   };
 
   return (
     <View style={styles.safe}>
-      {photoPage && <PhotoBackdrop dark={themeDark} uri={coverImage!} />}
+      {photoPage && <PhotoBackdrop dark={themeDark} uri={coverImage!} shade={themeDark ? "rgba(8,8,10,0.72)" : "rgba(247,247,249,0.72)"} />}
       <Stack.Screen options={headerOptions("Essential info")} />
       <ScrollView ref={scrollRef} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} contentInsetAdjustmentBehavior="automatic">
         {ordered.length === 0 ? (
@@ -603,7 +608,17 @@ export default function InfoScreen() {
           <View style={styles.content} onLayout={e => { contentY.current = e.nativeEvent.layout.y; }}>
             <View style={styles.intro}>
               <Text style={styles.introName} numberOfLines={2}>{trip.name}</Text>
-              <Text style={styles.introSub}>Everything your organiser has shared for this trip</Text>
+              <Text style={styles.introSub}>Your trip essentials, all in one place</Text>
+              {shortcuts.length > 0 && <View style={styles.shortcuts}>
+                {shortcuts.map(({ label, Icon: ShortcutIcon, item }) => (
+                  <Pressable key={label} accessibilityRole="button" accessibilityLabel={`Jump to ${label.toLowerCase()}`}
+                    onPress={() => jumpToTopic(item!.id)}
+                    style={({ pressed }) => [styles.shortcut, pressed && { opacity: 0.65 }]}>
+                    <ShortcutIcon size={17} color={C.tealText} />
+                    <Text style={styles.shortcutLabel}>{label}</Text>
+                  </Pressable>
+                ))}
+              </View>}
             </View>
             {ordered.map(renderTopic)}
           </View>
@@ -618,20 +633,27 @@ function makeStyles(C: ThemeColors, photoPage: boolean) {
     safe: { flex: 1, backgroundColor: C.bg },
     center: { flex: 1, alignItems: "center", justifyContent: "center" },
 
-    content: { marginTop: S.sm, paddingHorizontal: S.md, gap: S.md },
+    content: { marginTop: S.md, paddingHorizontal: S.lg, gap: S.xl },
     intro: { gap: S.xs2 },
     introName: { fontSize: T["2xl"], lineHeight: 30, fontWeight: T.bold, color: C.textPrimary, letterSpacing: -0.4 },
-    introSub: { fontSize: T.base, color: C.textSecondary },
-    // Each topic is one inset card: icon and heading on top, its facts as rows underneath
-    topic: { borderRadius: R.xl, overflow: "hidden", backgroundColor: photoPage ? C.elevated : C.card },
-    topicHeader: { flexDirection: "row", alignItems: "center", gap: S.sm, paddingHorizontal: S.md, paddingVertical: S.sm2 },
-    topicIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.elevated, alignItems: "center", justifyContent: "center" },
-    groupTitle: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2 },
+    introSub: { fontSize: T.sm, lineHeight: 20, color: C.textSecondary },
+    shortcuts: { flexDirection: "row", gap: S.xs, marginTop: S.sm },
+    shortcut: { flex: 1, minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: S.xs2, paddingHorizontal: S.xs, paddingVertical: S.sm, backgroundColor: C.elevated, borderRadius: R.md, borderWidth: 1, borderColor: C.borderLight },
+    shortcutLabel: { flexShrink: 1, textAlign: "center", fontSize: T.sm, fontWeight: T.semibold, color: C.tealText },
+    // Headings sit above the surfaces so long pages are easier to scan.
+    topic: { gap: S.sm2 },
+    topicBody: { borderRadius: R.xl, overflow: "hidden", backgroundColor: photoPage ? C.elevated : C.card, borderWidth: 1, borderColor: C.borderLight },
+    headingLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: S.sm, rowGap: 4, minHeight: 26 },
+    topicHeader: { flexDirection: "row", alignItems: "flex-start", gap: S.xs, paddingHorizontal: 2 },
+    topicIcon: { width: 26, height: 26, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+    headingDetail: { fontSize: T.base, lineHeight: 22, color: C.textSecondary, marginTop: 2 },
+    contactNotes: { paddingHorizontal: S.md, paddingTop: S.xs, paddingBottom: S.md, gap: S.sm },
+    groupTitle: { flexGrow: 1, maxWidth: "100%", lineHeight: 24, fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2 },
     caption: { fontSize: T.base, color: C.textSecondary, lineHeight: 22 },
 
     // A group of rows inside the topic card, set off from the heading by a hairline
-    card: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
-    cardText: { paddingHorizontal: S.md, paddingVertical: S.sm2, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
+    card: {},
+    cardText: { paddingHorizontal: S.md, paddingVertical: S.md },
     factRow: { paddingHorizontal: S.md, paddingVertical: S.sm2, gap: 2 },
     factText: { fontSize: T.base, color: C.textPrimary, lineHeight: 22 },
     listRow: {
@@ -640,21 +662,24 @@ function makeStyles(C: ThemeColors, photoPage: boolean) {
     },
     rowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
     rowTitle: { fontSize: T.md, fontWeight: T.medium, color: C.textPrimary },
-    rowSub: { fontSize: T.sm, color: C.textTertiary, marginTop: 2 },
+    rowSub: { fontSize: T.sm, lineHeight: 19, color: C.textTertiary, marginTop: 2 },
     todoText: { fontSize: T.base, color: C.textPrimary, lineHeight: 22 },
     pairRow: { flexDirection: "row", alignItems: "flex-start", gap: S.md, paddingHorizontal: S.md, paddingVertical: S.sm2 },
+    pairRowStacked: { flexDirection: "column", alignItems: "stretch", gap: S.xs2, paddingVertical: S.md },
+    pairLabelStacked: { width: "auto", fontSize: T.sm, fontWeight: T.semibold },
+    pairValueStacked: { flex: 0, width: "100%" },
     pairLabel: { width: 112, fontSize: T.base, color: C.textTertiary, lineHeight: 22 },
-    pairValue: { flex: 1, fontSize: T.base, color: C.textPrimary, lineHeight: 22 },
+    pairValue: { flex: 1, minWidth: 0, flexShrink: 1, fontSize: T.base, color: C.textPrimary, lineHeight: 22 },
 
     detail: { paddingHorizontal: S.md, paddingTop: S.xs, gap: S.md },
     sourceText: { fontSize: T.sm, color: C.textTertiary },
-    metaText: { fontSize: T.sm, fontWeight: T.semibold },
+    metaText: { maxWidth: "100%", fontSize: T.sm, fontWeight: T.medium, lineHeight: 20 },
 
     totalHero: { paddingHorizontal: S.md, paddingTop: S.md, paddingBottom: S.sm2 },
     totalLabel: { fontSize: T.sm, color: C.textTertiary },
     totalValue: { fontSize: T["2xl"], fontWeight: T.bold, color: C.textPrimary, fontVariant: ["tabular-nums"], letterSpacing: -0.5, marginTop: 2 },
     stayThumb: { width: 48, height: 48, borderRadius: R.sm },
-    callIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.tealDim, alignItems: "center", justifyContent: "center", marginTop: 2 },
+    callIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: C.tealDim, alignItems: "center", justifyContent: "center", marginTop: 2 },
     contactNumber: { fontSize: T.base, color: C.tealText, fontVariant: ["tabular-nums"], marginTop: 2, lineHeight: 22 },
     contactLead: { fontSize: T.md, fontWeight: T.medium, color: C.tealText, fontVariant: ["tabular-nums"], lineHeight: 22 },
     stayRange: { fontSize: T.sm, fontWeight: T.medium, color: C.textSecondary, marginTop: 2 },

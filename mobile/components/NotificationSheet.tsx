@@ -1,6 +1,6 @@
-import { useMemo, useRef, useCallback } from "react";
+import { useMemo, useRef, useCallback, useState } from "react";
 import {
-  View, Text, SectionList, Pressable, StyleSheet, Platform,
+  Alert, ScrollView, Switch, View, Text, SectionList, Pressable, StyleSheet, Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -15,7 +15,7 @@ import ContextMenu from "@/components/ContextMenu";
 import {
   Bell, Trash, AirplaneLanding, AirplaneTakeoff,
   Warning, Bed, ForkKnife, CalendarDots, Car, Check,
-  CheckCircle,
+  CheckCircle, SlidersHorizontal,
   CaretRight,
 } from "phosphor-react-native";
 import { Image as ExpoImage } from "expo-image";
@@ -24,7 +24,7 @@ import { useTrips } from "@/context/TripsContext";
 import { useNotifications } from "@/context/NotificationContext";
 import { useHaptic } from "@/hooks/useHaptic";
 import { T, S, SHEET_BAR_H, categoryTone, type ThemeColors } from "@/constants/theme";
-import { EmptyState } from "@/components/ui/EmptyState";
+import { usePreferences } from "@/context/PreferencesContext";
 import { PlaneIcon } from "@/components/ui/PlaneIcon";
 import type { Notification, Trip } from "@/shared/types";
 import { notificationPath } from "@/services/notificationTarget";
@@ -90,20 +90,16 @@ function groupNotifications(notifs: Notification[]): Section[] {
   const yesterday = new Date(today);
   yesterday.setDate(yesterday.getDate() - 1);
 
-  const groups: Section[] = [
-    { label: "Today", data: [] },
-    { label: "Yesterday", data: [] },
-    { label: "Earlier", data: [] },
-  ];
+  const groups = new Map<string, Section>();
 
   for (const n of notifs) {
     const d = new Date(getNotifEpoch(n.id));
-    if (isSameDay(d, today)) groups[0].data.push(n);
-    else if (isSameDay(d, yesterday)) groups[1].data.push(n);
-    else groups[2].data.push(n);
+    const label = isSameDay(d, today) ? "Today" : isSameDay(d, yesterday) ? "Yesterday"
+      : d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: d.getFullYear() !== today.getFullYear() ? "numeric" : undefined });
+    if (!groups.has(label)) groups.set(label, { label, data: [] });
+    groups.get(label)!.data.push(n);
   }
-
-  return groups.filter(g => g.data.length > 0);
+  return Array.from(groups.values());
 }
 
 /* ── Icon config by notification type ── */
@@ -129,7 +125,7 @@ function getNotifIcon(n: { type: string; message: string }) {
     return CalendarDots;
   if (n.type === "success")
     return CheckCircle;
-  if (msg.includes("update") || msg.includes("vs") || msg.includes("ba") || msg.includes("depart"))
+  if (/\b(?:vs|ba)\s?\d+\b|\bdepart/.test(msg))
     return PlaneIcon;
   return Bell;
 }
@@ -159,7 +155,28 @@ function photoNotice(n: Notification, trips: Trip[]): { avatar?: string; thumb?:
 
 /* ── Main sheet ── */
 
-/** Notification centre body; app/notifications.tsx presents it in a native sheet with a Done button. */
+function AlertPreferences({ C, styles }: { C: ThemeColors; styles: ReturnType<typeof makeStyles> }) {
+  const { prefs, setPref } = usePreferences();
+  const haptic = useHaptic();
+  return (
+    <View style={styles.preferences}>
+      {([
+        ["tripReminders", "Trip reminders", "Before flights, transfers and activities"],
+        ["itineraryUpdates", "Itinerary updates", "When your organiser changes the plan"],
+      ] as const).map(([key, title, detail]) => (
+        <View key={key} style={styles.preference}>
+          <View style={{ flex: 1, gap: 3 }}>
+            <Text style={styles.itemMessage}>{title}</Text>
+            <Text style={styles.itemDetail}>{detail}</Text>
+          </View>
+          <Switch accessibilityLabel={title} value={prefs[key]} trackColor={{ false: C.toggleTrack, true: C.teal }}
+            onValueChange={value => { haptic.selection(); setPref(key, value); }} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export function NotificationList({ onClose }: Props) {
   const { C } = useTheme();
   const router = useRouter();
@@ -167,6 +184,7 @@ export function NotificationList({ onClose }: Props) {
   const { trips } = useTrips();
   const styles = useMemo(() => makeStyles(C), [C]);
   const haptic = useHaptic();
+  const [preferences, setPreferences] = useState(false);
   const sections = useMemo(() => groupNotifications(notifications), [notifications]);
 
   const handleNavigate = useCallback((n: Notification) => {
@@ -179,35 +197,40 @@ export function NotificationList({ onClose }: Props) {
 
   return (
       <GestureHandlerRootView style={{ flex: 1 }}>
-      <SafeAreaView style={[styles.safe, { paddingTop: Platform.OS === "ios" ? SHEET_BAR_H : 0 }]} edges={["bottom"]}>
-        {notifications.length > 0 && (
-          <View style={styles.countRow}>
-            <Text style={styles.countText}>
-              {unreadCount > 0 ? `${unreadCount} unread` : "All caught up"}
-            </Text>
-            <Pressable
-              onPress={() => { haptic.light(); if (unreadCount > 0) markAllRead(); else clearAll(); }}
-              style={({ pressed }) => [styles.headerTextBtn, { opacity: pressed ? 0.6 : 1 }]}
-              accessibilityRole="button"
-              accessibilityLabel={unreadCount > 0 ? "Mark all read" : "Clear all notifications"}
-            >
-              <Text style={styles.readAllLabel}>{unreadCount > 0 ? "Mark all read" : "Clear all"}</Text>
-            </Pressable>
-          </View>
-        )}
-
-        {/* Grouped list */}
+      <SafeAreaView style={styles.safe} edges={["bottom"]}>
         {notifications.length === 0 ? (
-          <View style={styles.emptyWrap}>
-            <EmptyState
-              symbol="bell"
-              icon={<Bell size={30} color={C.tealText} weight="duotone" />}
-              title="No notifications"
-              message="Updates from your organiser and trip reminders will show up here."
-            />
-          </View>
+          <ScrollView contentContainerStyle={styles.emptyWrap} showsVerticalScrollIndicator={false}>
+            <View style={styles.emptyHero}>
+              <View style={styles.bell}><Bell size={28} color={C.tealText} weight="duotone" /></View>
+              <Text style={styles.emptyTitle}>You’re all caught up</Text>
+              <Text style={[styles.itemDetail, { textAlign: "center" }]}>New trip alerts will appear here.</Text>
+            </View>
+            <AlertPreferences C={C} styles={styles} />
+          </ScrollView>
         ) : (
           <SectionList
+            ListHeaderComponent={
+              <>
+                <View style={styles.countRow}>
+                  <Pressable onPress={() => setPreferences(v => !v)} accessibilityRole="button" accessibilityState={{ expanded: preferences }}
+                    style={styles.settingsButton}>
+                    <SlidersHorizontal size={18} color={C.textPrimary} />
+                    <Text style={styles.countText}>{preferences ? "Hide settings" : "Alert settings"}</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      if (unreadCount) { haptic.light(); markAllRead(); return; }
+                      Alert.alert("Clear all notifications?", "This removes every message from this inbox.", [
+                        { text: "Cancel", style: "cancel" }, { text: "Clear all", style: "destructive", onPress: clearAll },
+                      ]);
+                    }}
+                    accessibilityRole="button" style={styles.headerTextBtn}>
+                    <Text style={styles.readAllLabel}>{unreadCount ? `Mark all read (${unreadCount})` : "Clear all"}</Text>
+                  </Pressable>
+                </View>
+                {preferences && <AlertPreferences C={C} styles={styles} />}
+              </>
+            }
             sections={sections}
             keyExtractor={n => n.id}
             stickySectionHeadersEnabled={false}
@@ -220,6 +243,7 @@ export function NotificationList({ onClose }: Props) {
               <NotificationRow
                 notification={item}
                 photo={photoNotice(item, trips)}
+                tripName={trips.find(t => t.id === item.tripId)?.name}
                 C={C}
                 styles={styles}
                 onPress={() => { haptic.light(); handleNavigate(item); }}
@@ -240,6 +264,7 @@ export function NotificationList({ onClose }: Props) {
 
 interface RowProps {
   notification: Notification;
+  tripName?: string;
   photo: { avatar?: string; thumb?: string };
   C: ThemeColors;
   styles: ReturnType<typeof makeStyles>;
@@ -248,7 +273,7 @@ interface RowProps {
   onRemove: () => void;
 }
 
-function NotificationRow({ notification: n, photo, C, styles, onPress, onMarkRead, onRemove }: RowProps) {
+function NotificationRow({ notification: n, tripName, photo, C, styles, onPress, onMarkRead, onRemove }: RowProps) {
   const shown = displayText(n);
   const swipeRef = useRef<SwipeableMethods>(null);
   const Icon = getNotifIcon(n);
@@ -300,7 +325,7 @@ function NotificationRow({ notification: n, photo, C, styles, onPress, onMarkRea
           <Pressable
             onPress={onPress}
             accessibilityRole="button"
-            accessibilityLabel={`${n.read ? "" : "Unread, "}${shown.detail ? `${shown.title}. ${shown.detail}` : shown.title}`}
+            accessibilityLabel={`${n.read ? "" : "Unread, "}${tripName || "Dalefy"}, ${n.time}, ${shown.detail ? `${shown.title}. ${shown.detail}` : shown.title}`}
             // Swipe and long-press have VoiceOver equivalents
             accessibilityActions={[
               ...(!n.read ? [{ name: "markRead", label: "Mark read" }] : []),
@@ -331,16 +356,16 @@ function NotificationRow({ notification: n, photo, C, styles, onPress, onMarkRea
 
               <View style={styles.itemContent}>
                 <View style={styles.itemTitleRow}>
+                  <Text style={styles.source} numberOfLines={1}>{tripName || (n.mediaId ? "Gallery" : "Dalefy")}</Text>
+                  {!!n.time && <Text style={styles.itemTime}>{n.time}</Text>}
+                </View>
                   <Text
                     style={[styles.itemMessage, n.read && styles.itemMessageRead]}
-                    numberOfLines={2}
                   >
                     {shown.title}
                   </Text>
-                  {!!n.time && <Text style={styles.itemTime}>{n.time}</Text>}
-                </View>
                 {!!shown.detail && (
-                  <Text style={[styles.itemDetail, n.read && styles.itemDetailRead]} numberOfLines={3}>
+                  <Text style={styles.itemDetail}>
                     {shown.detail}
                   </Text>
                 )}
@@ -400,52 +425,14 @@ function makeStyles(C: ThemeColors) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: "transparent", overflow: "hidden" as const },
 
-    // Header
-    header: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      paddingHorizontal: S.lg,
-      paddingTop: S.md,
-      paddingBottom: S.xs,
-    },
-    headerTitle: {
-      fontSize: T["3xl"],
-      fontWeight: T.bold,
-      color: C.textPrimary,
-      letterSpacing: -0.7,
-      flex: 1,
-    },
-    headerTextBtn: {
-      minHeight: 44,
-      minWidth: 44,
-      justifyContent: "center",
-      alignItems: "flex-end",
-    },
-    readAllLabel: {
-      fontSize: 14,
-      fontWeight: T.medium,
-      color: C.textPrimary,
-    },
-    doneText: {
-      fontSize: T.base,
-      fontWeight: T.bold,
-      color: C.tealText,
-    },
-
-    // Count subtitle
-    countRow: {
-      paddingHorizontal: S.lg,
-      paddingBottom: S.xs,
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-    },
-    countText: {
-      fontSize: 14,
-      fontWeight: T.regular,
-      color: C.textSecondary,
-    },
+    headerTextBtn: { minHeight: 44, justifyContent: "center" },
+    readAllLabel: { fontSize: T.sm, fontWeight: T.semibold, color: C.tealText },
+    countRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" },
+    settingsButton: { minHeight: 44, flexDirection: "row", gap: 6, alignItems: "center" },
+    countText: { fontSize: T.sm, fontWeight: T.medium, color: C.textPrimary },
+    source: { flex: 1, fontSize: T.sm, fontWeight: T.medium, color: C.textSecondary },
+    preferences: { marginTop: S.sm },
+    preference: { flexDirection: "row", alignItems: "center", gap: S.sm, paddingVertical: S.sm, borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.border },
 
     // Section headers
     sectionTitle: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2 },
@@ -456,7 +443,7 @@ function makeStyles(C: ThemeColors) {
     },
 
     // List
-    list: { paddingHorizontal: S.lg, paddingBottom: S["2xl"] },
+    list: { paddingTop: Platform.OS === "ios" ? SHEET_BAR_H : 0, paddingHorizontal: S.lg, paddingBottom: S["2xl"] },
 
     // Swipe container
     swipeContainer: {
@@ -495,7 +482,7 @@ function makeStyles(C: ThemeColors) {
     itemContent: { flex: 1, minWidth: 0, gap: 3 },
     itemTitleRow: {
       flexDirection: "row",
-      alignItems: "baseline",
+      alignItems: "center",
       justifyContent: "space-between",
       gap: S.sm,
     },
@@ -504,20 +491,18 @@ function makeStyles(C: ThemeColors) {
       lineHeight: 21,
       fontWeight: T.semibold,
       color: C.textPrimary,
-      flex: 1,
     },
     itemMessageRead: {
-      fontWeight: T.regular,
-      color: C.textSecondary,
+      fontWeight: T.medium,
+      color: C.textPrimary,
     },
     itemDetail: {
       fontSize: 14,
-      color: C.textSecondary,
+      color: C.textPrimary,
+      opacity: 0.78,
       lineHeight: 20,
     },
-    itemDetailRead: {
-      color: C.textTertiary,
-    },
+
     itemTime: {
       fontSize: T.sm,
       fontWeight: T.medium,
@@ -537,14 +522,9 @@ function makeStyles(C: ThemeColors) {
     },
 
     // Empty state
-    emptyWrap: {
-      flex: 1,
-      alignItems: "center",
-      justifyContent: "center",
-      gap: S.xs,
-      paddingHorizontal: S.xl,
-      // A little above centre so it doesn't drift on the tall sheet
-      paddingBottom: "18%",
-    },
+    emptyWrap: { paddingTop: Platform.OS === "ios" ? SHEET_BAR_H : 0, paddingHorizontal: S.lg, paddingBottom: S.md },
+    emptyHero: { alignItems: "center", gap: 5, paddingVertical: S.sm },
+    bell: { width: 54, height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center", backgroundColor: C.tealDim, marginBottom: 5 },
+    emptyTitle: { fontSize: T.xl, fontWeight: T.bold, letterSpacing: -0.4, color: C.textPrimary, textAlign: "center" },
   });
 }

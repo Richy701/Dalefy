@@ -4,7 +4,6 @@ import { daysUntil } from "@/shared/tripSummary";
 import { CachedImage } from "@/components/CachedImage";
 import { PhotoBackdrop, PhotoDissolve, photoPalette } from "@/components/ui/PhotoBackdrop";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
-import { LinearGradient } from "expo-linear-gradient";
 
 const GLASS = isLiquidGlassAvailable();
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -37,7 +36,7 @@ import { MicroLabel } from "@/components/ui/MicroLabel";
 import { useMemo, useState, useCallback } from "react";
 
 /** Stable per-name accent for the initials avatar (hex so alpha suffixes work). */
-const HERO_H = 250;
+const HERO_H = 230;
 
 
 export default function ProfileScreen() {
@@ -103,7 +102,7 @@ export default function ProfileScreen() {
       >
         {/* A photo cover when a trip exists; a compact identity header before joining. */}
         {!heroTrip && <ScreenTitle>Profile</ScreenTitle>}
-        <View style={heroTrip ? [s.hero, { height: HERO_H + insets.top }] : s.identityHeader}>
+        <View style={heroTrip ? [s.hero, { minHeight: HERO_H + insets.top, paddingTop: insets.top }] : s.identityHeader}>
           {heroTrip ? (
             <Animated.View style={[StyleSheet.absoluteFill, { overflow: "hidden" }, stretchStyle]}>
               <CachedImage uri={heroTrip.image} style={StyleSheet.absoluteFill} accessible={false} />
@@ -144,21 +143,11 @@ export default function ProfileScreen() {
         {/* ── Account upgrade CTA (anonymous users only) ── */}
         {auth.isAnonymous && (
           <FadeIn delay={60}>
-            {/* Their own trip on the card, so signing in is about keeping something they care about */}
-            <View style={[s.saveCard, !heroTrip?.image && s.saveCardPlain]}>
-              {heroTrip?.image ? (
-                <>
-                  {/* A close crop, so it doesn't read as a second copy of the header photo just above */}
-                  <CachedImage uri={heroTrip.image} style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.9 }] }]} accessible={false} contentPosition={{ top: "60%", left: "30%" }} />
-                  <LinearGradient colors={["rgba(0,0,0,0.15)", "rgba(0,0,0,0.8)"]} locations={[0, 0.6]} style={StyleSheet.absoluteFill} pointerEvents="none" />
-                </>
-              ) : null}
-              <Text style={[s.saveTitle, !heroTrip?.image && { color: C.textPrimary }]}>
-                {heroTrip ? `Keep ${heroTrip.name}\non every device` : "Keep your trips on every device"}
-              </Text>
-              <Text style={[s.saveSub, !heroTrip?.image && { color: C.textSecondary }]}>
-                Sign in and your trips stay safe if you change or lose this phone.
-              </Text>
+            <View style={[s.card, s.saveCard]}>
+              <View style={s.rowLabelGroup}>
+                <Text style={s.saveTitle}>Sync your trips</Text>
+                <Text style={s.saveSub}>Access your trips on all your devices.</Text>
+              </View>
               <Pressable
                 onPress={() => { haptic.selection(); router.push("/auth?mode=upgrade"); }}
                 style={({ pressed }) => [s.saveBtn, pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] }]}
@@ -189,7 +178,7 @@ export default function ProfileScreen() {
                 haptic.selection();
                 setMode(val);
               }}
-              style={{ width: 180 }}
+              style={{ width: "53%" }}
               appearance={isDark ? "dark" : "light"}
             />
           </View>
@@ -452,19 +441,11 @@ function makeStyles(C: ThemeColors, isDark: boolean, photoPage: boolean) {
       backgroundColor: C.elevated, borderRadius: R.sm, paddingHorizontal: S.xs, paddingVertical: 3,
     },
     flagEmoji: { fontSize: 18, lineHeight: 22 },
-    // Photo card: the words sit low on the trip's cover, the button under them
-    saveCard: {
-      minHeight: 210, justifyContent: "flex-end", padding: S.md, gap: S["2xs"],
-      borderRadius: R.xl, overflow: "hidden", marginTop: S.sm, backgroundColor: C.card,
-    },
-    saveCardPlain: { borderWidth: StyleSheet.hairlineWidth, borderColor: C.border, minHeight: 0 },
-    saveTitle: { fontSize: 21, lineHeight: 26, fontWeight: T.bold, color: "#fff", letterSpacing: -0.3 },
-    saveSub: { fontSize: T.sm, lineHeight: 19, color: "rgba(255,255,255,0.85)" },
-    saveBtn: {
-      height: 46, borderRadius: R.lg, backgroundColor: C.teal, marginTop: S.sm,
-      alignItems: "center", justifyContent: "center",
-    },
-    saveBtnText: { fontSize: T.md, fontWeight: T.bold, color: C.onAccent },
+    saveCard: { flexDirection: "row", alignItems: "center", padding: S.md, gap: S.sm, marginTop: S.sm },
+    saveTitle: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary },
+    saveSub: { fontSize: T.sm, lineHeight: 18, marginTop: 3, color: C.textSecondary },
+    saveBtn: { minHeight: 44, paddingHorizontal: S.md, borderRadius: 22, backgroundColor: C.teal, alignItems: "center", justifyContent: "center" },
+    saveBtnText: { fontSize: T.base, fontWeight: T.semibold, color: C.onAccent },
     avatarFallback: {
       width: 76,
       height: 76,
@@ -488,14 +469,14 @@ function makeStyles(C: ThemeColors, isDark: boolean, photoPage: boolean) {
       fontSize: 26,
       fontWeight: T.bold,
       color: isDark ? "#fff" : C.textPrimary,
-      letterSpacing: -0.3, marginTop: S.xs,
+      letterSpacing: -0.3, marginTop: S.xs, textAlign: "center",
     },
 
     // ── Sections ──
     sectionLabel: {
       marginBottom: S.sm,
-      marginTop: S.xl,
-      paddingLeft: S["2xs"],
+      marginTop: S.lg,
+      paddingLeft: 0,
       // MicroLabel reads the app theme; on the photo backdrop it must use the page's palette
       color: C.textPrimary,
     },
@@ -503,6 +484,7 @@ function makeStyles(C: ThemeColors, isDark: boolean, photoPage: boolean) {
     card: {
       borderRadius: R.lg, overflow: "hidden",
       backgroundColor: photoPage ? C.elevated : C.card,
+      borderWidth: StyleSheet.hairlineWidth, borderColor: C.borderLight,
     },
 
     // ── Rows ──
@@ -533,9 +515,9 @@ function makeStyles(C: ThemeColors, isDark: boolean, photoPage: boolean) {
       color: C.textPrimary,
     },
     rowSub: {
-      fontSize: T.xs,
-      color: C.textTertiary,
-      marginTop: 2,
+      fontSize: T.sm, lineHeight: 18,
+      color: C.textSecondary,
+      marginTop: 3,
     },
     rowValue: {
       fontSize: T.sm,

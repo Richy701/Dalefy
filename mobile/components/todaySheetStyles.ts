@@ -15,10 +15,10 @@ export const sheetStyles = StyleSheet.create({
 
   sectionHeader: {
     flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    paddingHorizontal: S.md, marginTop: S.xl, marginBottom: S.xs,
+    paddingHorizontal: S.md, marginTop: S.lg, marginBottom: S.xs, gap: S.sm,
   },
-  sectionTitle: { fontSize: T.xl, fontWeight: T.bold, letterSpacing: -0.3 },
-  sectionAction: { fontSize: T.base, fontWeight: T.medium },
+  sectionTitle: { flexShrink: 1, fontSize: T.lg, fontWeight: T.semibold, letterSpacing: -0.3 },
+  sectionAction: { fontSize: T.sm, fontWeight: T.medium },
 
   card: {},
   row: { flexDirection: "row", alignItems: "center", gap: S.sm, paddingHorizontal: S.md, paddingVertical: 13, minHeight: 52 },
@@ -42,6 +42,6 @@ export const sheetStyles = StyleSheet.create({
   stayBody: { flex: 1, minWidth: 0, gap: 2, justifyContent: "center" },
   stayAction: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: S.xs, minHeight: 28 },
   photoStrip: { gap: S.xs, paddingHorizontal: S.md },
-  photo: { width: 96, height: 128, borderRadius: R.md },
+  photo: { width: 102, height: 116, borderRadius: R.md },
   footnote: { fontSize: T.sm, paddingHorizontal: S.md, marginTop: S.sm, lineHeight: 18 },
 });

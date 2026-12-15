@@ -1,3 +1,4 @@
+import { publicTripLink } from "@/shared/tripLink";
 import { PhotoBackdrop, PhotoDissolve, photoPalette } from "@/components/ui/PhotoBackdrop";
 import { heroPosition } from "@/shared/imagePosition";
 import { LinearGradient } from "expo-linear-gradient";
@@ -475,7 +476,7 @@ export default function SharedTripScreen() {
 
   const handleShare = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const url = `${process.env.EXPO_PUBLIC_APP_URL ?? "https://dalefy.vercel.app"}/shared/${trip.id}`;
+    const url = publicTripLink(trip.id);
     try {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(url, { dialogTitle: trip.name });

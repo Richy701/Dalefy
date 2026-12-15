@@ -127,7 +127,7 @@ function AppStack() {
   useEffect(() => {
     try {
       QuickActions?.setItems([
-        { id: "join", title: "Join a Trip", icon: Platform.select({ ios: "symbol:qrcode" }) ?? undefined, params: { href: "/" } },
+        { id: "join", title: "Add a Trip", icon: Platform.select({ ios: "symbol:qrcode" }) ?? undefined, params: { href: "/join" } },
         { id: "gallery", title: "Gallery", icon: Platform.select({ ios: "symbol:camera.fill" }) ?? undefined, params: { href: "/media" } },
         { id: "profile", title: "My Profile", icon: Platform.select({ ios: "symbol:person.crop.circle" }) ?? undefined, params: { href: "/profile" } },
       ]);
@@ -169,6 +169,7 @@ function AppStack() {
         detail: body ?? "",
         time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         type: category === "flight_status" ? "flight" : "info",
+        tripId: typeof data?.tripId === "string" ? data.tripId : undefined,
         ...notificationTarget(data),
       });
     });
@@ -299,8 +300,8 @@ function AppStack() {
               contentStyle: { backgroundColor: C.bg },
             }}
           >
-            <Stack.Screen name="join" options={glassSheetOptions} />
-            <Stack.Screen name="notifications" options={glassSheetOptions} />
+            <Stack.Screen name="join" options={{ ...glassSheetOptions, sheetAllowedDetents: [0.55, 0.94] }} />
+            <Stack.Screen name="notifications" options={{ ...glassSheetOptions, sheetAllowedDetents: [0.52, 0.94] }} />
             <Stack.Screen name="trip/people" options={glassSheetOptions} dangerouslySingular />
             <Stack.Screen name="trip/organiser" options={{ ...glassSheetOptions, sheetAllowedDetents: [0.62] }} dangerouslySingular />
             <Stack.Screen name="trip/slideshow" options={{ presentation: "fullScreenModal", animation: "fade", contentStyle: { backgroundColor: "#0E0E10" } }} dangerouslySingular />

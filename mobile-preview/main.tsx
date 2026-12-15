@@ -19,6 +19,7 @@ export interface PreviewPayload {
   theme: 'light' | 'dark';
   today: string | null;
   textScale: number;
+  statusHeight: number;
   activeEventId: string | null;
   role: 'traveler' | 'leader';
   reducedMotion: boolean;
@@ -52,16 +53,22 @@ function Preview() {
       previousRef.current = next;
       setPreviewDate(next.today);
       setData(next);
-      const colors = next.theme === 'dark' ? darkColors : lightColors;
-      parent.postMessage({ type: 'dalefy:mobile-preview-colors', colors: { bg: colors.bg, ink: colors.textPrimary } }, location.origin);
     };
     window.addEventListener('message', receive);
     parent.postMessage({ type: 'dalefy:mobile-preview-ready' }, location.origin);
     return () => window.removeEventListener('message', receive);
   }, []);
+  // Photo screens draw behind the phone camera. Plain screens keep a separate status bar.
+  const edgeToEdge = route.pathname === '/trip/[id]' || route.pathname === '/trip/event';
+  const theme = data?.theme;
+  useEffect(() => {
+    if (!theme) return;
+    const colors = theme === 'dark' ? darkColors : lightColors;
+    parent.postMessage({ type: 'dalefy:mobile-preview-colors', colors: { bg: colors.bg, ink: colors.textPrimary, edgeToEdge } }, location.origin);
+  }, [theme, edgeToEdge]);
   if (!data) return <Loading />;
   const back = () => setRoute({ pathname: '/trip/[id]', params: { id: data.trip.id } });
-  return <PreviewContext.Provider value={{ ...data, route, navigate, back }}>
+  return <PreviewContext.Provider value={{ ...data, statusHeight: edgeToEdge ? data.statusHeight || 0 : 0, route, navigate, back }}>
     <div key={data.today || 'real'} style={{ display: 'flex', flex: 1, minWidth: 0, position: 'relative', colorScheme: data.theme, color: (data.theme === 'dark' ? darkColors : lightColors).textPrimary, background: (data.theme === 'dark' ? darkColors : lightColors).bg, zoom: data.textScale || 1 }}>
       <ErrorBoundary resetKeys={[data.trip.id, route.pathname]} fallbackRender={({ resetErrorBoundary }) => (
         <div role="alert" style={{ margin: 'auto', padding: 24, font: '14px system-ui', color: '#888' }}>

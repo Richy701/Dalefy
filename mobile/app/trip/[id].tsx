@@ -1,3 +1,4 @@
+import { MaskedView } from "@/components/native/MaskedView";
 import { PhotoBlend } from "@/components/ui/PhotoBlend";
 import { heroPosition } from "@/shared/imagePosition";
 import { mergeMeasuredPositions } from "@/shared/measuredPositions";
@@ -11,6 +12,8 @@ import {
 } from "react-native";
 import ContextMenu from "@/components/ContextMenu";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { airlineLogo } from "@/shared/airlineLogos";
+import { IATA_CITY, routeCodes } from "@/shared/airportNames";
 import { CachedImage, prefetchPhotos } from "@/components/CachedImage";
 import { LinearGradient } from "expo-linear-gradient";
 import { PhotoBackdrop, PhotoDissolve, photoPalette } from "@/components/ui/PhotoBackdrop";
@@ -52,9 +55,9 @@ import { BlurView } from "expo-blur";
 import { isLiquidGlassAvailable } from "expo-glass-effect";
 import type { TravelEvent } from "@/shared/types";
 
-const HERO_H = 380;
+const HERO_H = 310;
 const HEADER_H = 56;
-const COLLAPSE_START = 180;
+const COLLAPSE_START = 130;
 // iOS 26 has the native scroll edge effect; Liquid Glass availability is the same version gate
 const NATIVE_EDGE = Platform.OS === "ios" && isLiquidGlassAvailable();
 const COLLAPSE_END = HERO_H - HEADER_H;
@@ -92,6 +95,11 @@ function cleanTitle(title: string): string {
   return tidyTitleSeparators(title.replace(/\s*\([A-Z]{3}\)\s*$/, ""));
 }
 
+function meetingLayout(title: string): { title: string; location: string; terminal?: string } | null {
+  const match = title.match(/^(Meet\s+.+?)\s+at\s+(?:the\s+)?(.+?)(?:\s+at\s+(Terminal\s+.+))?$/i);
+  return match ? { title: match[1], location: match[2], terminal: match[3] } : null;
+}
+
 export default function TripScreen() {
   const { id, date: landDate } = useLocalSearchParams<{ id: string; date?: string }>();
   const { trips, ready } = useTrips();
@@ -100,7 +108,7 @@ export default function TripScreen() {
   // Invites-style: a trip with a cover photo gets a photo backdrop, so the page always uses the dark palette
   const photoPage = !!trips.find(t => t.id === id)?.image;
   // On the photo backdrop, secondary text is white at partial strength (like Invites) so it reads on any photo's colours
-  const C = useMemo(() => (photoPage ? photoPalette(themeC, themeDark, true) : themeC), [photoPage, themeDark, themeC]);
+  const C = useMemo(() => photoPalette(themeC, themeDark, true), [photoPage, themeDark, themeC]);
   const isDark = themeDark;
   const { brand } = useBrand();
   const { isLeader, isCoordinator, canPreview, previewing } = useTripRole(id);
@@ -311,6 +319,13 @@ export default function TripScreen() {
   }, [trip, linkedTravelerId, showAllEvents]);
 
   const upNext = useMemo(() => nextEvent(visibleEvents, now), [visibleEvents, now]);
+  const flight = upNext?.type === "flight" ? upNext : null;
+  const route = routeCodes(flight?.title);
+  const from = flight?.depAirport || route.from;
+  const to = flight?.arrAirport || route.to;
+  const cityRoute = IATA_CITY[from] && IATA_CITY[to] && IATA_CITY[from] !== IATA_CITY[to]
+    ? `${IATA_CITY[from]} to ${IATA_CITY[to]}` : null;
+  const logo = airlineLogo(flight?.flightNum?.match(/^([A-Z0-9]{2})/i)?.[1]);
 
   const days = useMemo(() => {
     if (!trip) return [];
@@ -510,7 +525,6 @@ export default function TripScreen() {
             ) : null}
             {trip.destination ? <Text style={[styles.heroDest, heroOnPhoto && styles.heroShadow]} numberOfLines={1}>{trip.destination}</Text> : null}
             <Text style={[styles.heroName, heroOnPhoto && styles.heroShadow]} numberOfLines={2}>{trip.name}</Text>
-            <Text style={[styles.heroFact, heroOnPhoto && styles.heroShadow]} numberOfLines={1}>{tripFactLine(trip)}</Text>
             <Text style={[styles.heroDates, heroOnPhoto && styles.heroShadow]}>{shortDay(trip.start)} – {shortDay(trip.end)}</Text>
 
             {/* A hosted group, not a solo plan: who is coming and who is looking after them */}
@@ -537,12 +551,13 @@ export default function TripScreen() {
                   )}
                 </View>
               )}
-              <Text style={[styles.groupText, heroOnPhoto && styles.heroShadow]} numberOfLines={1}>
-                {travellerCount > 0 ? `${travellerCount} traveller${travellerCount === 1 ? "" : "s"}, ` : ""}Hosted by {brand.name}
-              </Text>
-              {brand.logoUrl ? <Image source={{ uri: brand.logoUrl }} style={styles.hostLogo} accessible={false} /> : null}
+              {travellerCount > 0 && <Text style={[styles.groupText, heroOnPhoto && styles.heroShadow]}>{travellerCount} traveller{travellerCount === 1 ? "" : "s"}</Text>}
               {travellers.length > 0 ? <CaretRight size={14} color="rgba(255,255,255,0.85)" weight="regular" style={{ flexShrink: 0 }} /> : null}
             </Pressable>
+            <View style={styles.hostRow}>
+              {brand.logoUrl ? <Image source={{ uri: brand.logoUrl }} style={styles.hostLogo} accessible={false} /> : null}
+              <Text style={[styles.hostText, heroOnPhoto && styles.heroShadow]}>Hosted by {brand.name}</Text>
+            </View>
           </Animated.View>
         </View>
 
@@ -553,7 +568,26 @@ export default function TripScreen() {
         </View>
 
         {/* ── Next up: the one thing a traveller needs right now ── */}
-        {upNext && (
+        {flight ? (
+          <Pressable
+            onPress={() => router.push(`/trip/event?tripId=${trip.id}&eventId=${flight.id}`)}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.nextBody, { paddingVertical: S.md, opacity: pressed ? 0.7 : 1 }]}
+          >
+            {logo ? <Image source={logo} style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: "#fff" }} /> : <CategoryDot palette={C} type="flight" size={40} />}
+            <View style={{ flex: 1, gap: 3 }}>
+              <Text style={styles.nextEyebrow}>
+                {flight.date === todayKey() ? `Today · ${untilLabel(flight, now)}` : parseTripDate(flight.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}
+              </Text>
+              <View style={{ flexDirection: "row", gap: S.xs, alignItems: "baseline" }}>
+                <Text style={[styles.nextTitle, { flex: 1, fontSize: T.lg }]}>{cityRoute || cleanTitle(flight.title)}</Text>
+                {!isPlaceholderTime(flight.time) && <Text style={[styles.nextWhen, { fontSize: T.md }]}>{flight.time}</Text>}
+              </View>
+              {flight.flightNum || cityRoute ? <Text style={styles.nextSub}>{[flight.flightNum, cityRoute && `${from} → ${to}`].filter(Boolean).join(" · ")}</Text> : null}
+            </View>
+            <CaretRight size={14} color={C.textTertiary} />
+          </Pressable>
+        ) : upNext && (
           <View style={styles.nextCard}>
             {/* Just when: the icon beside the title already says what it is. Time, or a live countdown on the day itself */}
             <View style={styles.nextHeader}>
@@ -575,13 +609,7 @@ export default function TripScreen() {
               <CategoryDot palette={C} type={upNext.type} transferType={upNext.transferType} size={40} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.nextTitle} numberOfLines={2}>{cleanTitle(upNext.title)}</Text>
-                <Text style={styles.nextSub} numberOfLines={1}>
-                  {upNext.type === "flight" && upNext.date === todayKey() && !isPlaceholderTime(upNext.time)
-                    ? `Departs ${upNext.time}`
-                    : upNext.type === "flight" && upNext.flightNum
-                      ? upNext.flightNum
-                      : upNext.location ? tidyTitleSeparators(upNext.location) : ""}
-                </Text>
+                {upNext.location ? <Text style={styles.nextSub}>{tidyTitleSeparators(upNext.location)}</Text> : null}
               </View>
               <CaretRight size={14} color={C.textTertiary} weight="regular" />
             </Pressable>
@@ -621,6 +649,7 @@ export default function TripScreen() {
 
         {/* ── Documents and the organiser, where travellers look first ── */}
         <TripQuickTiles
+          compact
           C={C}
           docCount={(trip.info ?? []).filter(i => isLeader || !i.leaderOnly).length}
           onDocs={() => router.push({ pathname: "/trip/info", params: { tripId: trip.id } })}
@@ -668,7 +697,7 @@ export default function TripScreen() {
 
         {/* ── Timeline ── */}
         <View onLayout={e => { timelineY.current = e.nativeEvent.layout.y; landOnPendingDate(); }}>
-          {days.map(({ date, events }) => {
+          {days.map(({ date, events }, dayIndex) => {
             const d = parseTripDate(date);
             const isToday = date === today;
             const isPast = date < today;
@@ -684,11 +713,12 @@ export default function TripScreen() {
                   landOnPendingDate();
                 }}
                 // Past days stay full strength (fading the whole block fails contrast); only the date dims
-                style={styles.dayBlock}
+                style={[styles.dayBlock, dayIndex > 0 && styles.dayBlockSeparated]}
               >
+                {dayIndex > 0 && <View style={styles.dayDivider} />}
                 <View style={styles.dayHeader}>
                   <Text accessibilityRole="header" style={[styles.dayHeaderText, dimPast && isPast && { color: C.textTertiary }]}>
-                    {d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}
+                    {d.toLocaleDateString("en-GB", { weekday: "long" })}, {d.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}
                   </Text>
                   {isToday && <Pill tone="custom" bg={C.tealDim} color={C.tealText} size="sm" label="Today" />}
                   <View style={{ flex: 1 }} />
@@ -715,7 +745,9 @@ export default function TripScreen() {
                         />
                       );
                     })}
-                    {events.map((ev, i) => (
+                    {events.map((ev, i) => {
+                      const meeting = meetingLayout(cleanTitle(ev.title));
+                      return (
                       <View key={ev.id} onLayout={e => { evWrapY.current[ev.id] = e.nativeEvent.layout.y; syncDot(ev.id); }}>
                         {i > 0 && <View style={styles.tlSep} />}
                         <Pressable
@@ -730,15 +762,16 @@ export default function TripScreen() {
                           style={styles.tlRow}
                         >
                           <CategoryDot palette={C} base={photoPage ? "transparent" : undefined} type={ev.type} transferType={ev.transferType} size={DOT} />
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.tlTitle} numberOfLines={2}>{ev.type === "hotel" ? cleanTitle(ev.title).split(" – ")[0] : rowTitle(cleanTitle(ev.title), rowSub(ev))}</Text>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.tlTitle}>{meeting ? meeting.title : ev.type === "hotel" ? cleanTitle(ev.title).split(" – ")[0] : rowTitle(cleanTitle(ev.title), rowSub(ev))}</Text>
+                            {meeting && <Text style={styles.tlSub}>{meeting.location}{meeting.terminal ? `\n${meeting.terminal}` : ""}</Text>}
                             {ev.type === "flight" && (ev.airline || ev.flightNum) ? (
-                              <Text style={styles.tlSub} numberOfLines={1}>{[ev.airline, ev.flightNum].filter(Boolean).join(" ")}</Text>
+                              <Text style={styles.tlSub}>{[ev.airline, ev.flightNum].filter(Boolean).join(" ")}</Text>
                             ) : rowSub(ev) ? (
-                              <Text style={styles.tlSub} numberOfLines={1}>{rowSub(ev)}</Text>
+                              <Text style={styles.tlSub}>{rowSub(ev)}</Text>
                             ) : null}
                           </View>
-                          {ev.time && !isPlaceholderTime(ev.time) && !(ev.type === "hotel" && ev.isOvernight) ? (
+                          {ev.time && !isPlaceholderTime(ev.time) && !(ev.type === "hotel" && ev.isOvernight) && !(ev.type === "flight" && (ev.depAirport || ev.arrAirport)) ? (
                             <Text style={styles.tlTime}>{ev.time}</Text>
                           ) : null}
                           <CaretRight size={14} color={C.textTertiary} weight="regular" />
@@ -749,14 +782,14 @@ export default function TripScreen() {
                           <View style={styles.legs}>
                             <View style={styles.leg}>
                               <AirplaneTakeoff size={13} color={C.textTertiary} weight="regular" />
-                              <Text style={styles.legText} numberOfLines={1}>
+                              <Text style={styles.legText}>
                                 {[ev.depAirport, ev.terminal ? `Terminal ${ev.terminal}` : null].filter(Boolean).join(", ")}
                               </Text>
                               {!isPlaceholderTime(ev.time) && <Text style={styles.legTime}>{ev.time}</Text>}
                             </View>
                             <View style={styles.leg}>
                               <AirplaneLanding size={13} color={C.textTertiary} weight="regular" />
-                              <Text style={styles.legText} numberOfLines={1}>
+                              <Text style={styles.legText}>
                                 {[ev.arrAirport, ev.arrTerminal ? `Terminal ${ev.arrTerminal}` : null].filter(Boolean).join(", ")}
                               </Text>
                               {!isPlaceholderTime(ev.endTime) && <Text style={styles.legTime}>{ev.endTime}</Text>}
@@ -765,7 +798,7 @@ export default function TripScreen() {
                         ) : null}
                         </Pressable>
                       </View>
-                    ))}
+                    ); })}
                   </View>
                 )}
               </View>
@@ -844,11 +877,14 @@ export default function TripScreen() {
         pointerEvents={stripPinned ? "box-none" : "none"}
         style={[{ position: "absolute", top: 0, left: 0, right: 0, paddingTop: pinTop, zIndex: 15 }, stripBackingStyle]}
       >
+        <MaskedView pointerEvents="none" style={[StyleSheet.absoluteFill, { bottom: -12 }]}
+          maskElement={<LinearGradient colors={["#000", "#000", "transparent"]} locations={[0, 0.9, 1]} style={{ flex: 1 }} />}>
         {photoPage && Platform.OS === "android"
           ? <View style={[StyleSheet.absoluteFill, { backgroundColor: isDark ? "rgba(9,9,11,0.97)" : "rgba(247,247,249,0.97)" }]} />
           : photoPage
           ? <BlurView intensity={100} tint={isDark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"} style={StyleSheet.absoluteFill} />
           : <View style={[StyleSheet.absoluteFill, { backgroundColor: C.bg }]} />}
+        </MaskedView>
         {renderStrip()}
       </Animated.View>
     </View>
@@ -896,7 +932,7 @@ function makeStyles(C: ThemeColors, isDark: boolean, photoBackdrop = false, onPh
       backgroundColor: "rgba(255,255,255,0.18)", alignItems: "center", justifyContent: "center",
     },
     flag: { fontSize: 24, lineHeight: 30 },
-    groupRow: { maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: S.xs, marginTop: S.sm },
+    groupRow: { maxWidth: "100%", minHeight: 44, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: S.xs, marginTop: S.xs },
     avatars: { flexShrink: 0, flexDirection: "row", alignItems: "center" },
     // Every circle opaque, photo or initials, so a stack of headshots and fallbacks reads as one row
     avatarSlot: { borderRadius: 13, backgroundColor: "rgba(255,255,255,0.92)" },
@@ -907,6 +943,8 @@ function makeStyles(C: ThemeColors, isDark: boolean, photoBackdrop = false, onPh
     },
     avatarMoreText: { fontSize: 9, fontWeight: T.bold, color: "rgba(0,0,0,0.82)" },
     groupText: { fontSize: T.sm, fontWeight: T.semibold, color: isDark || onPhoto ? "rgba(255,255,255,0.94)" : C.textPrimary, flexShrink: 1 },
+    hostRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: S.xs2, maxWidth: "100%" },
+    hostText: { flexShrink: 1, fontSize: T.sm, color: isDark || onPhoto ? "rgba(255,255,255,0.88)" : C.textSecondary, textAlign: "center" },
     hostLogo: { flexShrink: 0, width: 16, height: 16, borderRadius: 4 },
 
     // Next up
@@ -931,9 +969,9 @@ function makeStyles(C: ThemeColors, isDark: boolean, photoBackdrop = false, onPh
     nextActionText: { fontSize: T.sm, fontWeight: T.semibold, color: C.tealText },
 
     // Day rail
-    strip: { paddingHorizontal: S.md, paddingTop: S.md, paddingBottom: S.sm, gap: S.xs, flexGrow: 1, justifyContent: "center" },
+    strip: { paddingHorizontal: S.md, paddingTop: 2, paddingBottom: S.xs, gap: S.xs, flexGrow: 1, justifyContent: "center" },
     stripDay: {
-      width: 52, paddingTop: S.xs, paddingBottom: S.xs2, paddingHorizontal: S.xs2,
+      width: 48, minHeight: 48, paddingTop: 4, paddingBottom: 4, paddingHorizontal: S.xs2,
       alignItems: "center", gap: 2,
       backgroundColor: photoBackdrop ? C.elevated : C.card, borderRadius: R.sm,
       borderWidth: 1.5, borderColor: "transparent",
@@ -941,26 +979,28 @@ function makeStyles(C: ThemeColors, isDark: boolean, photoBackdrop = false, onPh
     stripDayToday: { borderColor: C.teal },
     stripDayActive: { backgroundColor: C.textPrimary },
     stripWeekday: { fontSize: T["2xs"], fontWeight: T.semibold, color: C.textTertiary, textTransform: "uppercase", letterSpacing: 0.4 },
-    stripNumText: { fontSize: T.xl, fontWeight: T.semibold, color: C.textPrimary, fontVariant: ["tabular-nums"], letterSpacing: -0.3 },
+    stripNumText: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, fontVariant: ["tabular-nums"], letterSpacing: -0.3 },
 
     filterChip: { alignSelf: "flex-start", paddingVertical: S.xs, paddingHorizontal: S.sm2, borderRadius: R.sm },
     filterText: { fontSize: T.sm, fontWeight: T.semibold },
 
     // Timeline
-    dayBlock: { marginTop: S.lg },
-    dayHeader: { flexDirection: "row", alignItems: "center", gap: S.xs, paddingHorizontal: S.md, paddingBottom: S.xs },
-    dayHeaderText: { fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2 },
-    dayHeaderMeta: { fontSize: T.sm, color: C.textTertiary },
+    dayBlock: { marginTop: S.sm },
+    dayBlockSeparated: { marginTop: S.xl, paddingTop: S.lg },
+    dayDivider: { position: "absolute", top: 0, left: S.md, right: S.md, height: StyleSheet.hairlineWidth, backgroundColor: C.border },
+    dayHeader: { flexDirection: "row", alignItems: "center", gap: S.xs, paddingHorizontal: S.md, paddingBottom: S.xs, flexWrap: "wrap" },
+    dayHeaderText: { flexShrink: 1, fontSize: T.lg, fontWeight: T.semibold, color: C.textPrimary, letterSpacing: -0.2 },
+    dayHeaderMeta: { fontSize: T.xs, color: C.textTertiary },
     dayCard: {},
     tlRail: { position: "absolute", left: S.md + DOT / 2 - 1, width: 2, borderRadius: 1, opacity: 0.5 },
     tlRow: { flexDirection: "row", alignItems: "center", gap: S.sm2, paddingHorizontal: S.md, paddingVertical: S.sm, minHeight: 56 },
     tlSep: { height: StyleSheet.hairlineWidth, backgroundColor: C.border, marginLeft: S.md + DOT + S.sm2 },
-    tlTitle: { fontSize: T.md, fontWeight: T.medium, color: C.textPrimary },
-    tlSub: { fontSize: T.sm, color: C.textTertiary, marginTop: 1 },
-    tlTime: { fontSize: T.sm, fontWeight: T.medium, color: C.tealText, fontVariant: ["tabular-nums"] },
+    tlTitle: { lineHeight: 23, fontSize: T.md, fontWeight: T.medium, color: C.textPrimary },
+    tlSub: { fontSize: T.sm, lineHeight: 19, color: C.textTertiary, marginTop: 4 },
+    tlTime: { flexShrink: 0, fontSize: T.sm, fontWeight: T.semibold, color: C.tealText, fontVariant: ["tabular-nums"] },
     legs: { paddingLeft: S.md + DOT + S.sm2, paddingRight: S.md, paddingBottom: S.sm, gap: S.xs2 },
     leg: { flexDirection: "row", alignItems: "center", gap: S.xs },
-    legText: { flex: 1, fontSize: T.sm, color: C.textSecondary },
+    legText: { flex: 1, minWidth: 0, lineHeight: 19, fontSize: T.sm, color: C.textSecondary },
     legTime: { fontSize: T.sm, color: C.textTertiary, fontVariant: ["tabular-nums"] },
 
     // Cards below the timeline

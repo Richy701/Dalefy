@@ -213,7 +213,7 @@ export default function TourScreen() {
     {
       key: "today",
       title: "Always know what's next",
-      body: "Today shows what's coming up and when to be ready. Tap any plan for the address, your tickets and directions.",
+      body: "See when to be ready. Tap a plan in Today for tickets, addresses and directions.",
       preview: (shown, active) => <TodayPreview day={day} C={C} styles={styles} shown={shown} active={active} />,
     },
     {
@@ -255,8 +255,8 @@ export default function TourScreen() {
     <View style={[styles.page, { width }]}>
       {/* The live preview plays on a phone up top; the words sit low, just above the button, as on the welcome page */}
       <Parallax index={i} progress={progress} width={width} style={styles.previewArea}>
-        <PhoneFrame />
-        {p.fill ? p.preview(true, page === i) : <FitBox>{p.preview(true, page === i)}</FitBox>}
+        {p.key !== "today" && <PhoneFrame />}
+        {p.fill ? p.preview(true, page === i) : <FitBox center={p.key === "today"}>{p.preview(true, page === i)}</FitBox>}
       </Parallax>
       <CopyBlock index={i} progress={progress} width={width} title={p.title} body={p.body} styles={styles} />
     </View>
@@ -357,14 +357,14 @@ function PhoneFrame() {
 }
 
 /** Shrinks a preview that's taller than the phone's screen (iPhone SE, mini) so nothing gets cut off */
-function FitBox({ children }: { children: ReactNode }) {
+function FitBox({ children, center }: { children: ReactNode; center?: boolean }) {
   const [room, setRoom] = useState(0);
   const [natural, setNatural] = useState(0);
   const s = room && natural > room ? room / natural : 1;
   return (
     <View style={{ flex: 1, alignSelf: "stretch" }} onLayout={e => setRoom(e.nativeEvent.layout.height)}>
       {/* Scaled about the top edge, so it still starts just under the island */}
-      <View onLayout={e => setNatural(e.nativeEvent.layout.height)} style={{ transform: [{ translateY: (-natural * (1 - s)) / 2 }, { scale: s }] }}>
+      <View onLayout={e => setNatural(e.nativeEvent.layout.height)} style={{ transform: [{ translateY: center ? (room - natural) / 2 : (-natural * (1 - s)) / 2 }, { scale: s }] }}>
         {children}
       </View>
     </View>
@@ -663,13 +663,13 @@ function TodayPreview({ day, C, styles, shown, active }: {
 }) {
   const all = day?.events.length ? day.events : SAMPLE_DAY;
   const nextEv = all.find(hasTime) ?? all[0];
-  // The list picks up after the plan in the Next up card, as Home's "Then on" list does
+  // Show the remaining plans only when the day has more than one.
   const events = all.filter(e => e.id !== nextEv.id).slice(0, 3);
   // The highlight walks down the day, one plan at a time, the way the day itself unfolds
   const current = useSharedValue(0);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const haptic = useHaptic();
-  useLoop(active,
+  useLoop(active && events.length > 1,
     () => {
       let i = 0;
       current.value = 0;
@@ -685,13 +685,16 @@ function TodayPreview({ day, C, styles, shown, active }: {
   const left = useCountdown(active);
   return (
     <View style={{ alignSelf: "stretch" }}>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { top: -64, bottom: -52 }]}>
+        <PhoneFrame />
+      </View>
       <Reveal order={0} style={[pv.nextCard, { backgroundColor: C.card, borderColor: C.border }, pv.lift]}>
         <View style={pv.nextTop}>
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={[pv.nextLabel, { color: C.textTertiary }]}>Next up</Text>
+            <Text style={[pv.nextLabel, { color: C.textTertiary }]}>Next up{day?.date ? ` · ${fmtDay(day.date)}` : ""}</Text>
             <Text style={[pv.nextTitle, { color: C.textPrimary }]} numberOfLines={1}>{tidyTitleSeparators(next.title)}</Text>
             <Text style={[pv.bannerSub, { color: C.textSecondary }]} numberOfLines={1}>
-              {[next.location, hasTime(next) ? next.time : null].filter(Boolean).join(", ")}
+              {[next.type === "flight" ? next.flightNum : next.location, hasTime(next) ? next.time : null].filter(Boolean).join(" · ")}
             </Text>
           </View>
           <CategoryDot palette={C} type={next.type} transferType={next.transferType} size={40} />
@@ -709,9 +712,9 @@ function TodayPreview({ day, C, styles, shown, active }: {
           </View>
         </View>
       </Reveal>
-      <View style={{ marginHorizontal: IN_PHONE }}>
+      {events.length > 0 && <View style={{ marginHorizontal: IN_PHONE }}>
       <Reveal order={1} style={[styles.cardHeader, { marginTop: S.lg }]}>
-        <Text style={styles.cardTitle}>Then on {day?.date ? fmtDay(day.date) : "day 1"}</Text>
+        <Text style={styles.cardTitle}>Later that day</Text>
         {events.some(ev => !hasTime(ev)) ? <Text style={styles.cardMeta}>{events.every(ev => !hasTime(ev)) ? "Times TBC" : "Some times TBC"}</Text> : null}
       </Reveal>
       {events.map((ev, i) => (
@@ -725,7 +728,7 @@ function TodayPreview({ day, C, styles, shown, active }: {
           {hasTime(ev) ? <Text style={styles.evTime}>{ev.time}</Text> : null}
         </Reveal>
       ))}
-      </View>
+      </View>}
     </View>
   );
 }
@@ -1227,8 +1230,8 @@ const pv = StyleSheet.create({
   nextLabel: { fontSize: T.xs, fontWeight: T.semibold, letterSpacing: 0.4 },
   nextBottom: { flexDirection: "row", alignItems: "flex-end", borderTopWidth: StyleSheet.hairlineWidth, paddingTop: S.sm },
   nextSmall: { fontSize: T.xs, fontWeight: T.medium },
-  nextReady: { fontSize: 22, fontWeight: T.bold, fontVariant: ["tabular-nums"], marginTop: 1 },
-  nextCountdown: { fontSize: 28, lineHeight: 32, fontWeight: T.bold, fontVariant: ["tabular-nums"], letterSpacing: -0.5 },
+  nextReady: { fontSize: 24, lineHeight: 32, fontWeight: T.bold, fontVariant: ["tabular-nums"], marginTop: 1 },
+  nextCountdown: { fontSize: 24, marginTop: 1, lineHeight: 32, fontWeight: T.bold, fontVariant: ["tabular-nums"], letterSpacing: -0.5 },
   actionRipple: { position: "absolute", width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: "#fff" },
   landsIn: { fontSize: T.xs, fontWeight: T.semibold, textAlign: "center", fontVariant: ["tabular-nums"] },
   trackBox: { height: 20, justifyContent: "center" },

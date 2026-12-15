@@ -9,16 +9,20 @@ export const Link = {};
 type BoxProps = { style?: unknown; children?: ReactNode };
 type GradientStops = { colors: string[]; locations?: number[] };
 function Screen({ options }: { options: { headerShown?: boolean; headerTransparent?: boolean; title?: string; headerTintColor?: string } }) {
-  const { back, route } = usePreview(); const { C } = useTheme();
+  const { back, route, statusHeight } = usePreview(); const { C } = useTheme();
   if (options.headerShown === false) return null;
   const transparent = options.headerTransparent || !options.title;
-  return <View style={[{ height: 48, flexDirection: 'row', alignItems: 'center', zIndex: 50 }, transparent ? { position:'absolute',top:0,left:0,right:0 } : { backgroundColor:C.bg }]}>
-    {route.pathname !== '/trip/[id]' && <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={back} style={{padding:12}}><CaretLeft size={20} color={options.headerTintColor || C.textPrimary}/></Pressable>}
+  const floating = transparent && !options.title;
+  return <View pointerEvents="box-none" style={[{ height: 48, flexDirection: 'row', alignItems: 'center', zIndex: 50 }, transparent ? { position:'absolute',top:statusHeight,left:0,right:0 } : { backgroundColor:C.bg }]}>
+    {route.pathname !== '/trip/[id]' && <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={back} style={[{padding:12}, floating && {marginLeft: 14, borderRadius: 22, backgroundColor: options.headerTintColor === "#fff" ? "rgba(0,0,0,.38)" : C.card, backdropFilter: "blur(14px)"}]}><CaretLeft size={20} color={options.headerTintColor || C.textPrimary}/></Pressable>}
     {!!options.title && <Text style={{color: C.textPrimary,fontSize:17,fontWeight:'600'}}>{options.title}</Text>}
   </View>;
 }
 export const Stack = { Screen };
-export const useSafeAreaInsets = () => ({ top:0, right:0, bottom:0, left:0 });
+export function useSafeAreaInsets() {
+  const { statusHeight, textScale } = usePreview();
+  return { top: statusHeight, right: 0, bottom: 22 / textScale, left: 0 };
+}
 export const SafeAreaView = View;
 export function LinearGradient({ colors, locations, start, end, style, children, ...props }: BoxProps & GradientStops & { start?: { x: number; y: number }; end?: { x: number; y: number }; [prop: string]: unknown }) {
   const x=(end?.x ?? 0)-(start?.x ?? 0); const y=(end?.y ?? 1)-(start?.y ?? 0);

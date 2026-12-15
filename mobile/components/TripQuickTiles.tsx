@@ -8,7 +8,8 @@ import { type ThemeColors, T, R, S } from "@/constants/theme";
 import type { TripOrganizer } from "@/shared/types";
 
 /** Trip info (stays, notes, documents), the organiser and the trip concierge, near the top of the itinerary. */
-export function TripQuickTiles({ C, docCount, onDocs, organizer, onAsk, onOrganizer }: {
+export function TripQuickTiles({ C, docCount, onDocs, organizer, onAsk, onOrganizer, compact = false }: {
+  compact?: boolean;
   C: ThemeColors;
   docCount: number;
   onDocs: () => void;
@@ -23,6 +24,23 @@ export function TripQuickTiles({ C, docCount, onDocs, organizer, onAsk, onOrgani
   const initials = org ? org.name.split(" ").slice(0, 2).map(w => w[0]?.toUpperCase() ?? "").join("") : "";
   // Says what it does only when there's a way to reach them; either way it opens who they are
   const reachable = !!(org?.phone?.trim() || org?.email?.trim());
+
+  if (compact) return (
+    <View style={s.compactRow}>
+      {docCount > 0 && <ScalePress style={s.compactTile} onPress={onDocs} accessibilityRole="button" accessibilityLabel="Essential info and emergency contacts">
+        <FileText size={22} color={C.tealText} />
+        <Text style={s.compactLabel}>Info</Text>
+      </ScalePress>}
+      {onAsk && <ScalePress style={s.compactTile} onPress={onAsk} accessibilityRole="button" accessibilityLabel="Ask Dale about your trip">
+        <ChatsTeardrop size={22} color={C.tealText} />
+        <Text style={s.compactLabel}>Ask Dale</Text>
+      </ScalePress>}
+      {org && <ScalePress style={s.compactTile} onPress={onOrganizer} accessibilityRole="button" accessibilityLabel={`${org.name}, your organiser`}>
+        <Avatar size={24} uri={org.avatar} initials={initials} />
+        <Text style={s.compactLabel}>Organiser</Text>
+      </ScalePress>}
+    </View>
+  );
 
   const infoTile = docCount > 0 ? (
     <ScalePress
@@ -94,6 +112,9 @@ export function TripQuickTiles({ C, docCount, onDocs, organizer, onAsk, onOrgani
 
 function makeStyles(C: ThemeColors) {
   return StyleSheet.create({
+    compactRow: { flexDirection: "row", gap: S.xs, marginHorizontal: S.md, marginTop: S.xs, marginBottom: S.sm },
+    compactTile: { flex: 1, minHeight: 72, padding: S.sm, gap: S.xs, alignItems: "center", justifyContent: "center", borderRadius: R.md, backgroundColor: C.elevated },
+    compactLabel: { fontSize: T.sm, fontWeight: T.medium, color: C.textPrimary, textAlign: "center" },
     wrap: { gap: S.sm, marginBottom: S.md },
     row: { flexDirection: "row", gap: S.sm, paddingHorizontal: S.md },
     tile: {

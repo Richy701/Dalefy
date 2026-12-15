@@ -8,7 +8,7 @@ import { PlaneIcon } from "@/components/ui/PlaneIcon";
 import { airlineLogo } from "@/shared/airlineLogos";
 import { tidyTitleSeparators, tidyLocation } from "@/shared/eventTitle";
 import { parseTripDate } from "@/shared/dates";
-import { routeCodes } from "@/shared/airportNames";
+import { IATA_CITY, routeCodes } from "@/shared/airportNames";
 import { useFlightLiveData } from "@/hooks/useFlightLiveData";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
@@ -108,7 +108,7 @@ export function DaleEventCard({ ev, C, onPress, stayEnd, glass }: {
   );
 }
 
-function FlightCard({ ev, C, onPress, title, glass }: { ev: TravelEvent; C: ThemeColors; onPress: () => void; title: string; glass?: GlassKind }) {
+export function FlightCard({ ev, C, onPress, title, glass, underDate }: { underDate?: boolean; ev: TravelEvent; C: ThemeColors; onPress: () => void; title: string; glass?: GlassKind }) {
   // Live status only around the day itself; further out the schedule is the answer and lookups cost money
   const now = useMinuteClock();
   const near = Math.abs(parseTripDate(ev.date).getTime() - now) < 1.5 * DAY_MS;
@@ -136,7 +136,7 @@ function FlightCard({ ev, C, onPress, title, glass }: { ev: TravelEvent; C: Them
   const statusColor = /Cancelled|Diverted/.test(statusText) ? C.redText : /late/.test(statusText) ? C.amberText : C.tealText;
   const terminal = live?.terminal || ev.terminal;
   const gate = live?.gate || ev.gate;
-  const foot = [shortDay(ev.date), terminal ? `Terminal ${terminal.replace(/^T/i, "")}` : "", gate ? `Gate ${gate}` : ""].filter(Boolean).join(", ");
+  const foot = [underDate ? "" : shortDay(ev.date), terminal ? `Terminal ${terminal.replace(/^T/i, "")}` : "", gate ? `Gate ${gate}` : ""].filter(Boolean).join(" · ");
 
   return (
     <Pressable
@@ -151,25 +151,28 @@ function FlightCard({ ev, C, onPress, title, glass }: { ev: TravelEvent; C: Them
           {logo ? <Image source={logo} accessible={false} style={s.logo} resizeMode="cover" />
             : <PlaneIcon size={14} color="#1c1c1e" />}
         </View>
-        <Text style={[s.carrier, { color: glass ? C.textPrimary : C.textSecondary }]} numberOfLines={1}>{carrier}</Text>
+        <Text style={[s.carrier, { color: glass || underDate ? C.textPrimary : C.textSecondary }]}>{carrier}</Text>
+        {underDate && !statusText && foot ? <Text style={[s.foot, { color: C.textSecondary, maxWidth: "45%", textAlign: "right" }]}>{foot}</Text> : null}
         {statusText ? <Text style={[s.status, { color: statusColor }]}>{statusText}</Text> : null}
       </View>
-      <View style={s.routeRow}>
-        <View>
-          <Text style={[s.code, { color: C.textPrimary }]}>{from || "---"}</Text>
-          <Text style={[s.time, { color: glass ? C.textPrimary : C.textSecondary }]}>{isTbd(ev.time) ? "TBC" : (late >= 15 && revised ? revised : ev.time)}</Text>
+      <View style={[s.routeRow, underDate && { alignItems: "flex-start" }]}>
+        <View style={{ maxWidth: "40%", alignItems: "flex-start" }}>
+          <Text style={[s.code, underDate && s.homeCode, { color: C.textPrimary }]}>{from || "---"}</Text>
+          {from && IATA_CITY[from] ? <Text style={[s.foot, { color: C.textSecondary }]}>{IATA_CITY[from]}</Text> : null}
+          <Text style={[s.time, { color: underDate ? C.tealText : glass ? C.textPrimary : C.textSecondary }]}>{isTbd(ev.time) ? "TBC" : (late >= 15 && revised ? revised : ev.time)}</Text>
         </View>
-        <View style={s.line}>
-          <View style={[s.rule, { backgroundColor: C.border }]} />
-          <PlaneIcon size={14} color={C.textTertiary} />
-          <View style={[s.rule, { backgroundColor: C.border }]} />
+        <View style={[s.line, underDate && { marginTop: 6, justifyContent: "center" }]}>
+          {!underDate && <View style={[s.rule, { backgroundColor: C.border }]} />}
+          <PlaneIcon size={18} color={C.textPrimary} />
+          {!underDate && <View style={[s.rule, { backgroundColor: C.border }]} />}
         </View>
-        <View style={{ alignItems: "flex-end" }}>
-          <Text style={[s.code, { color: C.textPrimary }]}>{to || "---"}</Text>
-          <Text style={[s.time, { color: glass ? C.textPrimary : C.textSecondary }]}>{isTbd(ev.endTime) ? "" : ev.endTime}</Text>
+        <View style={{ maxWidth: "40%", alignItems: "flex-end" }}>
+          <Text style={[s.code, underDate && s.homeCode, { color: C.textPrimary }]}>{to || "---"}</Text>
+          {to && IATA_CITY[to] ? <Text style={[s.foot, { color: C.textSecondary }]}>{IATA_CITY[to]}</Text> : null}
+          <Text style={[s.time, { color: underDate ? C.tealText : glass ? C.textPrimary : C.textSecondary }]}>{isTbd(ev.endTime) ? "" : ev.endTime}</Text>
         </View>
       </View>
-      <Text style={[s.foot, { color: glass ? C.textSecondary : C.textTertiary }]} numberOfLines={1}>{foot}</Text>
+      {foot && (!underDate || statusText) ? <Text style={[s.foot, { color: glass ? C.textSecondary : C.textTertiary }]}>{foot}</Text> : null}
     </Pressable>
   );
 }
@@ -179,16 +182,17 @@ const s = StyleSheet.create({
   photo: { width: 56, height: 56, borderRadius: R.md },
   title: { fontSize: T.base, fontWeight: T.semibold, lineHeight: 20 },
   sub: { fontSize: T.sm, marginTop: 2 },
-  ticket: { padding: S.sm2, borderRadius: R.lg, gap: S.xs },
+  ticket: { padding: S.md, borderRadius: R.lg, gap: S.sm },
   carrierRow: { flexDirection: "row", alignItems: "center", gap: S.xs },
   logoTile: { width: 22, height: 22, borderRadius: 11, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   logo: { width: 22, height: 22 },
   carrier: { flex: 1, fontSize: T.sm, fontWeight: T.medium },
   status: { fontSize: T.sm, fontWeight: T.semibold },
   routeRow: { flexDirection: "row", alignItems: "center", gap: S.sm },
+  homeCode: { fontSize: 25, lineHeight: 30, letterSpacing: -0.6 },
   code: { fontSize: T.xl, fontWeight: T.bold, letterSpacing: 0.5, fontVariant: ["tabular-nums"] },
-  time: { fontSize: T.sm, fontVariant: ["tabular-nums"], marginTop: 1 },
+  time: { fontSize: T.md, fontWeight: T.semibold, fontVariant: ["tabular-nums"], marginTop: 3 },
   line: { flex: 1, flexDirection: "row", alignItems: "center", gap: S.xs },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },
-  foot: { fontSize: T.xs },
+  foot: { fontSize: T.sm },
 });

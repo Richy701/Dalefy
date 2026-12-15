@@ -41,7 +41,7 @@ import { parseTripDate } from "@/shared/dates";
 import { todayKey } from "@/shared/tripSummary";
 import { storiesTitle } from "@/services/tripSlideshow";
 import { HIDDEN_PHOTOS_KEY, loadHiddenPhotos } from "@/services/hiddenPhotos";
-import { LinkRow } from "@/components/TodayPreTrip";
+import { PhotoBackdrop, photoPalette } from "@/components/ui/PhotoBackdrop";
 import { reportTripMedia } from "@/services/firebaseTrips";
 import { firebaseAuth, waitForAuth } from "@/services/firebase";
 import { getDeviceId } from "@/services/deviceId";
@@ -74,10 +74,10 @@ const GRID_COLS = 3;
 // Edge to edge like Photos: no side gutter, hairline gaps, square corners
 const GRID_ITEM_SIZE = (SCREEN_W - GRID_GAP * (GRID_COLS - 1)) / GRID_COLS;
 // Photo banner per trip: the card plus room above (a gap between trips) and below
-const TRIP_BANNER_H = 176;
+const TRIP_BANNER_H = 200;
 const TRIP_HEADER_H = TRIP_BANNER_H + S.lg + S.xs;
-const DAY_HEADER_H = 46;
-const STORIES_ROW_H = 52;
+const DAY_HEADER_H = 50;
+
 /** Fewer than this and the stories screen has nothing worth playing */
 const MIN_STORY_PHOTOS = 3;
 
@@ -94,8 +94,7 @@ function fitRect(aspect?: number): OriginRect {
 }
 
 type GalleryRow =
-  | { type: "trip-header"; key: string; name: string; dateRange: string; count: number; cover?: string; first: boolean }
-  | { type: "stories"; key: string; tripId: string; title: string }
+  | { type: "trip-header"; key: string; name: string; dateRange: string; count: number; cover?: string; first: boolean; tripId: string; story?: string }
   | { type: "day-header"; key: string; label: string; date: string; count: number }
   | { type: "grid-row"; key: string; tripId: string; tripName: string; items: TripMedia[] };
 
@@ -151,10 +150,8 @@ function buildGalleryRows(
     // Each trip opens on a banner of its own newest photo, falling back to the trip cover
     const dateRange = `${parseTripDate(trip.start).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${parseTripDate(trip.end).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
     const newestPhoto = media.filter(m => m.type === "image").sort((a, b) => mediaTime(b) - mediaTime(a))[0];
-    rows.push({ type: "trip-header", key: `h-${trip.id}`, name: tripName, dateRange, count: media.length, cover: newestPhoto?.url || trip.image, first: tripIndex === 0 });
-    if (trip.end.slice(0, 10) < today && media.filter(m => m.type === "image").length >= MIN_STORY_PHOTOS) {
-      rows.push({ type: "stories", key: `s-${trip.id}`, tripId: trip.id, title: storiesTitle(trip) });
-    }
+    const story = trip.end.slice(0, 10) < today && media.length >= MIN_STORY_PHOTOS ? storiesTitle(trip) : undefined;
+    rows.push({ type: "trip-header", key: `h-${trip.id}`, tripId: trip.id, story, name: trip.name || tripName, dateRange, count: media.length, cover: newestPhoto?.url || trip.image, first: tripIndex === 0 });
 
     // Newest day first, newest photo first within a day
     const byDay = new Map<string, TripMedia[]>();
@@ -184,7 +181,6 @@ function buildGalleryRows(
 
 function rowHeight(row: GalleryRow): number {
   if (row.type === "trip-header") return TRIP_HEADER_H;
-  if (row.type === "stories") return STORIES_ROW_H;
   if (row.type === "day-header") return DAY_HEADER_H;
   return GRID_ITEM_SIZE + GRID_GAP;
 }
@@ -605,8 +601,7 @@ function MediaViewer({ items, initialIndex, visible, origin, onClose, onDelete, 
             position: "absolute", top: 0, left: 0, right: 0, zIndex: 10,
           }, chromeOpacity]} accessibilityElementsHidden={!chromeVisible} importantForAccessibility={chromeVisible ? "auto" : "no-hide-descendants"}>
             <LinearGradient
-              // No dark band: the controls sit straight on the photo and its blurred surround
-              colors={["transparent", "transparent"]}
+              colors={["rgba(0,0,0,0.55)", "transparent"]}
               style={{ paddingTop: insets.top + 8, paddingHorizontal: S.md, paddingBottom: 32 }}
             >
               {/* Photos-style: close on the left, who added it and when in the middle */}
@@ -644,9 +639,10 @@ function MediaViewer({ items, initialIndex, visible, origin, onClose, onDelete, 
             position: "absolute", bottom: 0, left: 0, right: 0, zIndex: 10,
           }, chromeOpacity]} accessibilityElementsHidden={!chromeVisible} importantForAccessibility={chromeVisible ? "auto" : "no-hide-descendants"}>
             <LinearGradient
-              colors={["transparent", "transparent"]}
+              colors={["transparent", "rgba(0,0,0,0.42)"]}
               style={{ paddingBottom: insets.bottom + S.md, paddingHorizontal: S.md, paddingTop: 48 }}
             >
+              <Text style={{ color: "#fff", textAlign: "center", fontSize: T.sm, fontWeight: T.medium, marginBottom: S.sm, ...TEXT_ON_PHOTO }}>{activeIndex + 1} of {items.length}</Text>
               {/* One glass toolbar: share, favourite, and delete on your own photos or report someone else's */}
               <ViewerGlass style={viewerStyles.toolbar}>
                 <Pressable
@@ -784,7 +780,8 @@ const GridItem = React.memo(function GridItem({ item, tripId, size, onPress, onD
 // ── Main Screen ──────────────────────────────────────────────────────────────
 
 export default function MediaScreen() {
-  const { C } = useTheme();
+  const { C: base, isDark } = useTheme();
+  const C = useMemo(() => photoPalette(base, isDark, true), [base, isDark]);
   const route = useLocalSearchParams<{ tripId?: string; mediaId?: string }>();
   const openedPhoto = useRef<string | null>(null);
   const { toast } = useToast();
@@ -842,6 +839,7 @@ export default function MediaScreen() {
     return list;
   }, [tripsWithMedia, resolvedTripFilter, mediaFilter]);
 
+  const backdrop = filteredTrips[0]?.image ?? trips.find(t => t.id === resolvedTripFilter)?.image;
   const galleryRows = useMemo(() => buildGalleryRows(filteredTrips), [filteredTrips]);
 
   // The viewer pages through exactly what the grid shows, in the same order
@@ -966,20 +964,28 @@ export default function MediaScreen() {
   const renderGalleryRow = useCallback(({ item: row }: { item: GalleryRow }) => {
     if (row.type === "trip-header") {
       return (
-        <View style={{ height: TRIP_HEADER_H, paddingHorizontal: S.md, paddingTop: row.first ? S.xs : S.lg, paddingBottom: row.first ? S.lg : S.xs }}>
+        <View style={{ height: TRIP_HEADER_H, paddingHorizontal: S.md, paddingTop: row.first ? S.xs : S.lg, paddingBottom: S.xs }}>
           <View style={styles.tripBanner}>
             {row.cover ? <CachedImage uri={row.cover} style={StyleSheet.absoluteFill} accessible={false} /> : null}
             {/* Dark at the foot so white text holds at 4.5:1 even on a white photo */}
             <LinearGradient
               pointerEvents="none"
-              colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.2)", "rgba(0,0,0,0.68)"]}
-              locations={[0.3, 0.55, 1]}
+              colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.2)", "rgba(0,0,0,0.82)"]}
+              locations={[0.2, 0.48, 1]}
               style={StyleSheet.absoluteFill}
             />
+            {row.story && (
+              <Pressable accessibilityRole="button" accessibilityLabel={row.story}
+                onPress={() => { Haptics.selectionAsync(); router.push({ pathname: "/trip/slideshow", params: { tripId: row.tripId } }); }}
+                style={({ pressed }) => [styles.playStory, { opacity: pressed ? 0.7 : 1 }]}>
+                <Play size={14} weight="fill" color="#fff" />
+                <Text style={styles.playLabel}>Play story</Text>
+              </Pressable>
+            )}
             <View style={styles.tripBannerText} accessible accessibilityRole="header" accessibilityLabel={`${row.name}, ${row.dateRange}, ${row.count} photo${row.count !== 1 ? "s" : ""}`}>
-              <Text style={styles.tripBannerName} numberOfLines={1}>{row.name}</Text>
+              <Text style={styles.tripBannerName} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>{row.name}</Text>
               <Text style={styles.tripBannerSub} numberOfLines={1}>
-                {row.dateRange}, {row.count} photo{row.count !== 1 ? "s" : ""}
+                {row.dateRange}  ·  {row.count} photo{row.count !== 1 ? "s" : ""}
               </Text>
             </View>
           </View>
@@ -987,24 +993,12 @@ export default function MediaScreen() {
       );
     }
 
-    if (row.type === "stories") {
-      return (
-        <View style={{ height: STORIES_ROW_H, justifyContent: "center" }}>
-          <LinkRow
-            label={row.title}
-            Icon={Play}
-            C={C}
-            onPress={() => { Haptics.selectionAsync(); router.push({ pathname: "/trip/slideshow", params: { tripId: row.tripId } }); }}
-          />
-        </View>
-      );
-    }
-
     if (row.type === "day-header") {
       return (
         <View style={{ height: DAY_HEADER_H, paddingHorizontal: S.md, paddingBottom: S.xs2, flexDirection: "row", alignItems: "flex-end", gap: 6 }}>
-          <Text style={{ fontSize: T.sm, fontWeight: T.semibold, color: C.textPrimary }} numberOfLines={1}>{row.label}</Text>
-          <Text style={{ fontSize: T.sm, color: C.textTertiary, flex: 1 }} numberOfLines={1}>{row.date}</Text>
+          <Text style={{ fontSize: T.md, fontWeight: T.semibold, color: C.textPrimary }}>{row.label}</Text>
+          <Text style={{ fontSize: T.sm, color: C.textSecondary, flex: 1 }} numberOfLines={1}>{row.date}</Text>
+          <Text style={{ fontSize: T.sm, color: C.textSecondary }}>{row.count} {row.count === 1 ? "photo" : "photos"}</Text>
         </View>
       );
     }
@@ -1058,7 +1052,7 @@ export default function MediaScreen() {
   const listHeader = useMemo(() => (
     <View>
       {/* ── Filters ── */}
-      {tripsWithMedia.length > 0 && (
+      {tripsWithMedia.length > 0 && trips.length > 1 && (
         <View style={styles.chipRow}>
           {trips.length > 1 && (
             <ContextMenu
@@ -1133,6 +1127,7 @@ export default function MediaScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
+      {backdrop ? <PhotoBackdrop uri={backdrop} dark={isDark} /> : null}
       <ScrollViewMarker style={{ flex: 1 }} scrollEdgeEffects={{ top: "hidden", bottom: "hidden", left: "hidden", right: "hidden" }}>
       <Animated.FlatList
         data={galleryRows}
@@ -1212,7 +1207,7 @@ function makeStyles(C: ThemeColors) {
     // ── Filters ──
     chipRow: {
       flexDirection: "row", alignItems: "center", gap: S.xs2,
-      paddingHorizontal: S.md, paddingTop: S.sm, paddingBottom: S.md,
+      paddingHorizontal: S.md, paddingTop: 0, paddingBottom: S.xs,
     },
     tripMenuBtn: {
       flexDirection: "row", alignItems: "center", gap: S.xs,
@@ -1220,6 +1215,8 @@ function makeStyles(C: ThemeColors) {
       borderRadius: R.md, backgroundColor: C.elevated,
     },
     tripMenuThumb: { width: 24, height: 24, borderRadius: R.sm, backgroundColor: C.card, overflow: "hidden" },
+    playStory: { position: "absolute", top: S.sm, right: S.sm, flexDirection: "row", gap: 6, alignItems: "center", paddingHorizontal: S.sm, minHeight: 38, borderRadius: 20, backgroundColor: "rgba(0,0,0,0.62)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.3)" },
+    playLabel: { color: "#fff", fontSize: T.sm, fontWeight: T.semibold },
     tripBanner: { flex: 1, borderRadius: R.xl, overflow: "hidden", backgroundColor: C.elevated, justifyContent: "flex-end" },
     tripBannerText: { paddingHorizontal: S.md, paddingBottom: S.sm2 },
     tripBannerName: { fontSize: T["2xl"], fontWeight: T.bold, color: "#fff", letterSpacing: -0.3 },
